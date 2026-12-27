@@ -103,6 +103,8 @@ th+th,td{text-align:right;}
 .row .num{font-weight:500;}
 .flat{min-height:44px;}
 .group{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin:20px 2px 8px;}
+.group .icon{color:var(--accent);margin:-10px -8px -10px 0;}
+.group:has(.icon){align-items:center;}
 .empty{padding:28px 8px;text-align:center;color:var(--dim);}
 .add{color:var(--accent);}
 .add svg{width:22px;height:22px;}

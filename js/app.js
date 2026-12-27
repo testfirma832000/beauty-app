@@ -48,6 +48,7 @@ const I = {
   expenses: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6"/>',
   treatments: '<path d="M12 3c1 5 4 8 9 9-5 1-8 4-9 9-1-5-4-8-9-9 5-1 8-4 9-9z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>',
   left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
   cloud: '<path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 8.5a4.8 4.8 0 0 1-.5 9.5z"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
@@ -209,18 +210,28 @@ function ledger(kind) {
 }
 
 // ---------- Behandlungen ----------
+// Themen; Behandlungen, deren Thema auf einem anderen Gerät gelöscht wurde, bleiben unter "Ohne Thema" sichtbar
+const NONE = '?none';
+const topicOf = x => catOf(x.cat) ? x.cat : NONE;
+function topics(withEmpty) {
+  const used = new Set(state.treatments.map(topicOf));
+  return [...state.cats.filter(c => withEmpty || used.has(c.id)), ...(used.has(NONE) ? [{ id: NONE, de: t('noTopic') }] : [])];
+}
 const chipRow = (cur, act) => `<div class="chips"><button type="button" class="chip" data-act="${act}" data-v="" aria-pressed="${!cur}">${t('all')}</button>${
-  state.cats.filter(c => state.treatments.some(x => x.cat === c.id)).map(c => `<button type="button" class="chip" data-act="${act}" data-v="${esc(c.id)}" aria-pressed="${cur === c.id}">${esc(tr(c))}</button>`).join('')}</div>`;
+  topics(act === 'cat').map(c => `<button type="button" class="chip" data-act="${act}" data-v="${esc(c.id)}" aria-pressed="${cur === c.id}">${esc(tr(c))}</button>`).join('')}</div>`;
 
 function treatmentList(q, cat, act) {
   const n = q.trim().toLowerCase();
-  return state.cats.filter(c => !cat || c.id === cat).map(c => {
-    const xs = state.treatments.filter(x => x.cat === c.id && (!n || `${x.de} ${x.en} ${c.de} ${c.en}`.toLowerCase().includes(n)));
-    return xs.length ? `<div class="group"><h2>${esc(tr(c))}</h2></div><div class="card rows">${xs.map(x => `<button type="button" class="row" data-act="${act}" data-id="${esc(x.id)}"><span>${esc(treatName(x))}${x.min ? `<small>${x.min} min</small>` : ''}</span><span class="num">${money(x.cents)}</span>${act === 'pick' ? `<span class="add">${icon('plus')}</span>` : ''}</button>`).join('')}</div>` : '';
+  const manage = act === 'edit-treatment';
+  return topics(manage).filter(c => !cat || c.id === cat).map(c => {
+    const xs = state.treatments.filter(x => topicOf(x) === c.id && (!n || `${x.de} ${x.en} ${c.de} ${c.en ?? ''}`.toLowerCase().includes(n)));
+    const head = `<div class="group"><h2>${esc(tr(c))}</h2>${manage && c.id !== NONE ? iconBtn('edit-topic', 'edit', `${t('editTopic')}: ${esc(tr(c))}`, `data-id="${esc(c.id)}"`) : ''}</div>`;
+    if (!xs.length && !n && manage) return `${head}<div class="card"><p class="dim">${t('topicEmpty')}</p><button type="button" class="link" data-act="add-treatment" data-v="${esc(c.id)}">${t('topicAdd')}</button></div>`;
+    return xs.length ? `${head}<div class="card rows">${xs.map(x => `<button type="button" class="row" data-act="${act}" data-id="${esc(x.id)}"><span>${esc(treatName(x))}${x.min ? `<small>${x.min} min</small>` : ''}</span><span class="num">${money(x.cents)}</span>${act === 'pick' ? `<span class="add">${icon('plus')}</span>` : ''}</button>`).join('')}</div>` : '';
   }).join('') || `<p class="empty">${t('noMatch')}</p>`;
 }
 const treatments = () => `<input class="inp" type="search" id="q" value="${esc(ui.q)}" placeholder="${t('search')}" aria-label="${t('search')}">
-  ${chipRow(ui.cat, 'cat')}<div id="tlist">${treatmentList(ui.q, ui.cat, 'edit-treatment')}</div>${fab(['add-treatment', 'addTreatment'])}`;
+  ${chipRow(ui.cat, 'cat')}<div id="tlist">${treatmentList(ui.q, ui.cat, 'edit-treatment')}</div>${fab(['add-topic', 'topic'], ['add-treatment', 'addTreatment'])}`;
 
 // ---------- Formulare ----------
 function openSheet(title, body, { del = false, save = true } = {}) {
@@ -322,11 +333,32 @@ async function takeReceipt(blob) {
   if (live()) drawReceipt(msg);
 }
 
-function treatmentForm(x) {
+function topicForm(c) {
+  draft = { kind: 'cats', id: c?.id };
+  openSheet(t(c ? 'editTopic' : 'newTopic'), `${field(t('catName'), input('fName', c?.de ?? '', 'maxlength="60"'))}${errBox}<div id="moveTo"></div>
+    <details ${lang === 'en' && c ? 'open' : ''}><summary>${t('english')} (${t('optional')})</summary>${field(t('nameEn'), input('fNameEn', c && c.en !== c.de ? c.en ?? '' : '', 'maxlength="60"'))}</details>`, { del: !!c });
+}
+function removeTopic() {
+  const { id } = draft, idx = state.cats.findIndex(c => c.id === id), old = state.cats[idx];
+  if (idx < 0) { sheet.close(); return render(); }
+  const moved = state.treatments.filter(x => x.cat === id).map(x => x.id), others = state.cats.filter(c => c.id !== id);
+  if (moved.length && !others.length) return fail(t('topicLast'));
+  if (moved.length && !$('#fMove')) {
+    $('#moveTo').innerHTML = field(t('topicMove'), `<select class="inp" id="fMove">${others.map(c => `<option value="${esc(c.id)}">${esc(tr(c))}</option>`).join('')}</select>`);
+    return fail(t('topicHasItems'));
+  }
+  const to = $('#fMove')?.value, ids = new Set(moved);
+  if (!commit(s => { s.cats.splice(idx, 1); s.treatments.forEach(x => { if (ids.has(x.id)) x.cat = to; }); })) return;
+  if (ui.cat === id) ui.cat = '';
+  sheet.close(); render();
+  toast(t('deleted'), () => { if (commit(s => { s.cats.splice(idx, 0, old); s.treatments.forEach(x => { if (ids.has(x.id) && x.cat === to) x.cat = id; }); })) render(); });
+}
+
+function treatmentForm(x, cat) {
   draft = { kind: 'treatments', id: x?.id };
   openSheet(t(x ? 'editTreatment' : 'newTreatment'), `${field(t('name'), input('fName', x?.de ?? '', 'maxlength="100"'))}
     <div class="two">${field(`${t('price')} (€)`, input('fAmount', centsToInput(x?.cents, lang), 'inputmode="decimal" autocomplete="off"'))}${field(t('minutes'), input('fMin', x?.min || '', 'inputmode="numeric" maxlength="3"'))}</div>${errBox}
-    ${field(t('category'), `<select class="inp" id="fCat">${state.cats.map(c => `<option value="${esc(c.id)}" ${c.id === (x?.cat ?? (ui.cat || state.cats[0]?.id)) ? 'selected' : ''}>${esc(tr(c))}</option>`).join('')}<option value="+">${t('newCat')}</option></select>`)}
+    ${field(t('topic'), `<select class="inp" id="fCat">${state.cats.map(c => `<option value="${esc(c.id)}" ${c.id === (x?.cat ?? (cat || ui.cat || state.cats[0]?.id)) ? 'selected' : ''}>${esc(tr(c))}</option>`).join('')}<option value="+">${t('newCat')}</option></select>`)}
     <div id="newCat" ${state.cats.length ? 'hidden' : ''}>${field(t('catName'), input('fNewCat', '', 'maxlength="60"'))}</div>
     ${field(`${t('desc')} (${t('optional')})`, `<textarea class="inp" id="fDesc" maxlength="1000">${esc(x?.dde ?? '')}</textarea>`)}
     <details ${lang === 'en' && x ? 'open' : ''}><summary>${t('english')} (${t('optional')})</summary><div class="stack">${field(t('nameEn'), input('fNameEn', x?.en ?? '', 'maxlength="100"'))}${field(t('descEn'), `<textarea class="inp" id="fDescEn" maxlength="1000">${esc(x?.den ?? '')}</textarea>`)}</div></details>`, { del: !!x });
@@ -349,6 +381,18 @@ async function saveSheet(btn) {
   const d = draft;
   if (d.kind === 'profile') {
     if (commit(s => Object.assign(s.profile, d.p))) done(t('saved'));
+    return;
+  }
+  if (d.kind === 'cats') {
+    const de = $('#fName').value.trim();
+    if (!de) return fail(t('errName'), $('#fName'));
+    if (state.cats.some(c => c.id !== d.id && c.de.toLowerCase() === de.toLowerCase())) return fail(t('errTopic'), $('#fName'));
+    const id = d.id ?? uid();
+    if (commit(s => upsert(s.cats, { id, de, en: $('#fNameEn').value.trim() }))) {
+      ui.q = ''; if (!d.id) ui.cat = '';
+      done(t('saved'));
+      if (!d.id) main.querySelector(`[data-act="edit-topic"][data-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'center' });
+    }
     return;
   }
   if (d.kind === 'treatments') {
@@ -395,6 +439,7 @@ function upsert(list, x) { const i = list.findIndex(o => o.id === x.id); i < 0 ?
 function done(msg) { sheet.close(); render(); toast(msg); navigator.storage?.persist?.().catch(() => {}); }
 
 function removeEntry() {
+  if (draft.kind === 'cats') return removeTopic();
   const { kind, id } = draft, idx = state[kind].findIndex(x => x.id === id), old = state[kind][idx];
   if (idx < 0) { sheet.close(); return render(); }   // inzwischen auf einem anderen Gerät gelöscht
   if (!commit(s => s[kind].splice(idx, 1))) return;
@@ -481,7 +526,7 @@ const actions = {
   pay: v => { draft.pay = v; $('#err').textContent = ''; drawPay(); $(`#pay [data-v=${v}]`).focus(); },
   unpick: v => { draft.items.splice(+v, 1); drawPicked(); },
   amount: v => { $('#fAmount').value = centsToInput(+v, lang); draft.touched.add('fAmount'); },
-  'add-income': () => incomeForm(), 'add-expenses': () => expenseForm(), 'add-treatment': () => treatmentForm(),
+  'add-income': () => incomeForm(), 'add-expenses': () => expenseForm(), 'add-treatment': v => treatmentForm(null, v), 'add-topic': () => topicForm(), 'edit-topic': (_, id) => topicForm(catOf(id)),
   'edit-income': (_, id) => incomeForm(byId('income', id)), 'edit-expenses': (_, id) => expenseForm(byId('expenses', id)), 'edit-treatment': (_, id) => treatmentForm(byId('treatments', id)),
   profile: () => profileForm(), save: (_, __, b) => saveSheet(b), delete: removeEntry, close: () => sheet.close(),
   view: viewReceipt, 'close-viewer': () => viewer.close(), 'get-receipt': () => deliver(new Blob([viewer.file.buf], { type: viewer.file.type }), viewer.file.name),
@@ -494,7 +539,7 @@ const actions = {
   backup: () => backup().catch(() => fail(t('errStore'))), csv,
 };
 document.addEventListener('click', e => {
-  if (e.target === sheet && draft?.kind !== 'income' && draft?.kind !== 'expenses' && draft?.kind !== 'treatments') return sheet.close();
+  if (e.target === sheet && draft?.kind !== 'income' && draft?.kind !== 'expenses' && draft?.kind !== 'treatments' && draft?.kind !== 'cats') return sheet.close();
   const b = e.target.closest('[data-act]');
   if (b) actions[b.dataset.act](b.dataset.v, b.dataset.id, b);
 });
