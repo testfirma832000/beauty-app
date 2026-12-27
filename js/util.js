@@ -22,6 +22,14 @@ export function parseMoney(text) {
   return Number.isSafeInteger(n) ? n : null;
 }
 
+// Kunden-ID 1–9999. Leer -> null, ungültig -> undefined
+export function parseCustomer(text) {
+  const s = String(text ?? '').trim();
+  if (!s) return null;
+  const n = /^\d{1,4}$/.test(s) ? Number(s) : 0;
+  return n >= 1 ? n : undefined;
+}
+
 export const centsToInput = (c, lang) => c == null ? '' :
   (c % 100 ? (c / 100).toFixed(2) : String(c / 100)).replace('.', lang === 'en' ? '.' : ',');
 

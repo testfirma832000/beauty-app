@@ -1,6 +1,6 @@
 import { t, lang, setLang, locale } from './i18n.js';
 import { EXPENSE_CATS } from './data.js';
-import { uid, esc, parseMoney, centsToInput, today, addDays, isDate, toDate, range, shift, buckets, isoWeek, inRange, sum } from './util.js';
+import { uid, esc, parseMoney, parseCustomer, centsToInput, today, addDays, isDate, toDate, range, shift, buckets, isoWeek, inRange, sum } from './util.js';
 import * as store from './store.js';
 import { stamp } from './merge.js';
 import * as cloud from './sync.js';
@@ -38,6 +38,8 @@ const dayLabel = s => s === today() ? t('today') : s === addDays(today(), -1) ? 
 const tr = (o, k = '') => (lang === 'en' && (k ? o['den'] : o.en)) || (k ? o.dde : o.de) || '';
 const treatName = x => tr(x);
 const catOf = id => state.cats.find(c => c.id === id);
+const PAY = ['cash', 'paypal'];
+const payName = p => PAY.includes(p) ? t(p) : '';
 const expCat = id => (EXPENSE_CATS[id] ?? EXPENSE_CATS.other)[lang === 'en' ? 1 : 0];
 
 const I = {
@@ -124,7 +126,7 @@ function periodNav(mode, anchor, act) {
 function entryRow(kind, e, showDate) {
   const inc = kind === 'income';
   const title = inc ? e.items.map(treatName).join(', ') : (e.vendor || expCat(e.cat));
-  const sub = [showDate && dayLabel(e.date), !inc && e.vendor && expCat(e.cat), e.note, e.receipt && t('hasReceipt')].filter(Boolean).join(' · ');
+  const sub = [showDate && dayLabel(e.date), inc && payName(e.pay), inc && e.kid && `${t('customer')} ${e.kid}`, !inc && e.vendor && expCat(e.cat), e.note, e.receipt && t('hasReceipt')].filter(Boolean).join(' · ');
   return `<button class="row" data-act="edit-${kind}" data-id="${esc(e.id)}"><span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="num">${inc ? '' : '−'}${money(e.cents)}</span></button>`;
 }
 
@@ -238,12 +240,15 @@ function defaultDate() {
 }
 
 function incomeForm(e) {
-  draft = { kind: 'income', id: e?.id, items: e ? structuredClone(e.items).map(i => ({ ...i, txt: centsToInput(i.cents, lang) })) : [], q: '', cat: '' };
+  draft = { kind: 'income', id: e?.id, pay: e?.pay ?? '', items: e ? structuredClone(e.items).map(i => ({ ...i, txt: centsToInput(i.cents, lang) })) : [], q: '', cat: '' };
   openSheet(t(e ? 'editIncome' : 'newIncome'), `${dateField(e?.date ?? defaultDate())}<div id="picked"></div>${errBox}
+    <div id="pay"></div>
+    ${field(`${t('customer')} 1–9999 (${t('optional')})`, input('fKid', e?.kid ?? '', 'inputmode="numeric" maxlength="4" autocomplete="off"'))}
     ${field(`${t('note')} (${t('optional')})`, input('fNote', e?.note ?? '', 'maxlength="200"'))}
     <div><h2>${t('pick')}</h2><input class="inp" type="search" id="pq" placeholder="${t('search')}" aria-label="${t('search')}"><div id="pcats"></div><div id="plist"></div></div>`, { del: !!e });
-  drawPicked(); drawPicker();
+  drawPicked(); drawPay(); drawPicker();
 }
+const drawPay = () => { $('#pay').innerHTML = segRow(t('pay'), 'pay', PAY.map(k => [k, t(k)]), draft.pay); };
 function drawPicker() { $('#pcats').innerHTML = chipRow(draft.cat, 'pcat'); $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
 function drawPicked() {
   $('#picked').innerHTML = draft.items.length ? `<div class="card items"><h2>${t('picked')}</h2><div class="rows">${draft.items.map((i, n) =>
@@ -364,6 +369,10 @@ async function saveSheet(btn) {
     if (!d.items.length) return fail(t('errPick'));
     const bad = d.items.findIndex(i => parseMoney(i.txt) == null);
     if (bad >= 0) return fail(t('errAmount'), $(`[data-item="${bad}"]`));
+    const kid = parseCustomer($('#fKid').value);
+    if (!PAY.includes(d.pay)) return fail(t('errPay'));
+    if (kid === undefined) return fail(t('errCustomer'), $('#fKid'));
+    Object.assign(entry, { pay: d.pay, kid });
     entry.items = d.items.map(({ tid, de, en, txt }) => ({ tid, de, en, cents: parseMoney(txt) }));
     entry.cents = sum(entry.items);
   } else {
@@ -447,10 +456,10 @@ async function restore(file) {
 function csv() {
   const q = s => { s = String(s ?? ''); if (/^[=+\-@\t]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
   const n = c => (c / 100).toFixed(2).replace('.', lang === 'en' ? '.' : ',');
-  const rows = [...state.income.map(e => [e.date, t('income'), e.items.map(treatName).join(', '), '', e.cents, e.note]),
-    ...state.expenses.map(e => [e.date, t('expenses'), e.vendor, expCat(e.cat), -e.cents, e.note])].sort((a, b) => a[0].localeCompare(b[0]));
-  const text = [[t('date'), t('type'), t('text'), t('category'), `${t('amount')} EUR`, t('note')].map(q).join(';'),
-    ...rows.map(r => [r[0], q(r[1]), q(r[2]), q(r[3]), n(r[4]), q(r[5])].join(';'))].join('\r\n');
+  const rows = [...state.income.map(e => [e.date, t('income'), e.items.map(treatName).join(', '), '', e.cents, e.note, payName(e.pay), e.kid ?? '']),
+    ...state.expenses.map(e => [e.date, t('expenses'), e.vendor, expCat(e.cat), -e.cents, e.note, '', ''])].sort((a, b) => a[0].localeCompare(b[0]));
+  const text = [[t('date'), t('type'), t('text'), t('category'), `${t('amount')} EUR`, t('note'), t('pay'), t('customer')].map(q).join(';'),
+    ...rows.map(r => [r[0], q(r[1]), q(r[2]), q(r[3]), n(r[4]), q(r[5]), q(r[6]), r[7]].join(';'))].join('\r\n');
   return deliver(new Blob(['\ufeff' + text], { type: 'text/csv' }), `beautybook-${today()}.csv`);
 }
 
@@ -466,6 +475,7 @@ const actions = {
   cat: v => { ui.cat = v; const x = $('main .chips').scrollLeft; render(); $('main .chips').scrollLeft = x; },
   pcat: v => { draft.cat = v; const x = $('#pcats .chips').scrollLeft; drawPicker(); $('#pcats .chips').scrollLeft = x; },
   pick: (_, id) => { const { de, en, cents } = byId('treatments', id); draft.items.push({ tid: id, de, en, txt: centsToInput(cents, lang) }); $('#err').textContent = ''; drawPicked(); sheet.querySelector('.sh-body').scrollTo({ top: 0, behavior: 'smooth' }); },
+  pay: v => { draft.pay = v; $('#err').textContent = ''; drawPay(); $(`#pay [data-v=${v}]`).focus(); },
   unpick: v => { draft.items.splice(+v, 1); drawPicked(); },
   amount: v => { $('#fAmount').value = centsToInput(+v, lang); draft.touched.add('fAmount'); },
   'add-income': () => incomeForm(), 'add-expenses': () => expenseForm(), 'add-treatment': () => treatmentForm(),

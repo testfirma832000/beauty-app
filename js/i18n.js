@@ -16,6 +16,8 @@ const T = {
   search: ['Behandlung suchen', 'Search treatments'], all: ['Alle', 'All'], noMatch: ['Keine Behandlung gefunden.', 'No treatment found.'],
   name: ['Name', 'Name'], nameEn: ['Name auf Englisch', 'Name in English'], desc: ['Beschreibung', 'Description'], descEn: ['Beschreibung auf Englisch', 'Description in English'],
   category: ['Kategorie', 'Category'], newCat: ['+ Neue Kategorie', '+ New category'], catName: ['Name der Kategorie', 'Category name'], minutes: ['Dauer in Minuten', 'Duration in minutes'], english: ['Englische Texte', 'English texts'],
+  pay: ['Zahlungsart', 'Payment method'], cash: ['Bar', 'Cash'], paypal: ['PayPal', 'PayPal'], customer: ['Kunden-ID', 'Customer ID'],
+  errPay: ['Bitte die Zahlungsart auswählen.', 'Please choose a payment method.'], errCustomer: ['Die Kunden-ID muss eine Zahl von 1 bis 9999 sein.', 'The customer ID must be a number from 1 to 9999.'],
   vendor: ['Wofür / Geschäft', 'What for / shop'], receipt: ['Beleg', 'Receipt'], takePhoto: ['Foto aufnehmen', 'Take photo'], chooseFile: ['Bild oder PDF', 'Image or PDF'],
   receiptHint: ['Betrag, Datum und Geschäft werden aus dem Beleg vorausgefüllt.', 'Amount, date and shop are filled in from the receipt.'],
   reading: ['Beleg wird gelesen …', 'Reading receipt …'], readOk: ['Aus dem Beleg vorausgefüllt. Bitte prüfen.', 'Filled in from the receipt. Please check.'],

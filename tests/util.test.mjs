@@ -1,13 +1,17 @@
 // Ausführen mit: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMoney, range, shift, buckets, isoWeek } from '../js/util.js';
+import { parseMoney, parseCustomer, range, shift, buckets, isoWeek } from '../js/util.js';
 import { parseReceipt } from '../js/receipt.js';
 import { seedTreatments, SEED_CATEGORIES } from '../js/data.js';
 
 test('Geldbeträge', () => {
   for (const [s, c] of [['32,50', 3250], ['32.5', 3250], ['1.234,50', 123450], ['1,234.50', 123450], ['1.200', 120000],
     ['78 €', 7800], ['0,99', 99], ['', null], ['abc', null], ['-5', null], ['1,2345', null]]) assert.equal(parseMoney(s), c, s);
+});
+
+test('Kunden-ID', () => {
+  for (const [s, n] of [['', null], ['1', 1], ['0042', 42], ['9999', 9999], ['0', undefined], ['10000', undefined], ['12a', undefined], ['-1', undefined]]) assert.equal(parseCustomer(s), n, s);
 });
 
 test('Zeiträume', () => {
