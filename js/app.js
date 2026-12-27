@@ -6,6 +6,7 @@ import { stamp } from './merge.js';
 import * as cloud from './sync.js';
 import { dayTotals, lastEnd, closingSums, isStale, cashDays, cashBook, FIELDS } from './cash.js';
 import { vouchers, voucherId, nextNo, noTaken } from './vouchers.js';
+import { pdf } from './pdf.js';
 import { workbook, zip } from './xlsx.js';
 import { readReceipt, shrinkImage, pdfImages } from './receipt.js';
 
@@ -168,7 +169,7 @@ function overview() {
 
 // ---------- Kassenabschluss ----------
 const signed = c => (c > 0 ? '+' : '') + money(c);
-const bookBtn = (mode, a) => `<div style="margin-top:12px"><button class="btn" type="button" data-act="book" data-v="${mode}|${a}">${icon('xport')}${t('bookX')}</button></div>`;
+const bookBtn = (mode, a) => `<div style="margin-top:16px"><p class="dim" style="margin-bottom:6px">${t('bookX')}</p><div class="actions"><button class="btn" type="button" data-act="book" data-v="${mode}|${a}|book">${icon('xport')}Excel</button><button class="btn" type="button" data-act="book" data-v="${mode}|${a}|bookpdf">${icon('xport')}PDF</button></div></div>`;
 function closingCard(date) {
   if (date > today()) return '';
   const c = state.closings.find(x => x.date === date);
@@ -248,9 +249,9 @@ function xport() {
     <section class="card"><h2>${t('xAll')}</h2><p class="small dim">${t('exportHint')}</p><div class="rows">
       ${row(t('income'), money(a), `${inc.length} ×`)}${row(t('expenses'), money(b), `${exp.length} ×`)}${row(t('profit'), money(a - b))}${row(t('closings'), clo.length)}</div>
       ${inc.length + exp.length + clo.length ? '' : `<p class="dim">${t('xNone')}</p>`}
-      <div class="stack" style="margin-top:12px"><button class="btn primary" type="button" data-act="xgo" data-v="xlsx">${t('xlsx')}</button><button class="btn" type="button" data-act="xgo" data-v="zip">${t('zip')}</button></div></section>
+      <div class="stack" style="margin-top:12px"><button class="btn primary" type="button" data-act="xgo" data-v="xlsx">${t('xlsx')}</button><button class="btn primary" type="button" data-act="xgo" data-v="pdf">${t('pdf')}</button><button class="btn" type="button" data-act="xgo" data-v="zip">${t('zip')}</button></div></section>
     <section class="card"><h2>${t('book')}</h2><p class="small dim">${t('bookHint')}</p><div class="rows">${row(t('bookEnd'), money(cashBook(state, r).end))}</div>
-      <button class="btn" type="button" style="margin-top:12px" data-act="xgo" data-v="book">${t('bookX')}</button></section>
+      <div class="actions" style="margin-top:12px"><button class="btn" type="button" data-act="xgo" data-v="book">${icon('xport')}Excel</button><button class="btn" type="button" data-act="xgo" data-v="bookpdf">${icon('xport')}PDF</button></div></section>
     <section class="card">${segRow(t('remind'), 'remind', ['off', 'week', 'month'].map(k => [k, t('r_' + k)]), prefs.remind)}</section></div>`;
 }
 const periodKey = (mode, a) => mode === 'all' ? 'all' : mode === 'year' ? a.slice(0, 4) : mode === 'month' ? a.slice(0, 7) : mode === 'week' ? range('week', a).start : a;
@@ -312,17 +313,26 @@ function bookSheets(r) {
     closingSheet(inRange(state.closings, r).sort((a, b) => a.date.localeCompare(b.date))),
   ];
 }
+function makePdf(title, mode, anchor, sheets) {
+  const p = state.profile, eur = new Intl.NumberFormat(locale(), { style: 'currency', currency: 'EUR' }), dat = new Intl.DateTimeFormat(locale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return pdf({ title, sheets: sheets.filter(s => s.rows.length),
+    sub: [mode === 'all' ? t('everything') : periodTitle(mode, anchor), [p.company, p.name, p.street, p.city].filter(Boolean).join(' · '), `${t('created')} ${dat.format(new Date())}`].filter(Boolean),
+    format: v => v.cents !== undefined ? eur.format(v.cents / 100) : v.date ? dat.format(toDate(v.date)) : String(v),
+    page: (n, m) => t('pageOf').replace('{n}', n).replace('{m}', m) });
+}
 async function runExport(kind, { mode, anchor } = ui.x) {
-  const r = mode === 'all' ? ALL : range(mode, anchor), isBook = kind === 'book';
+  const r = mode === 'all' ? ALL : range(mode, anchor), isBook = kind === 'book' || kind === 'bookpdf';
   if (isBook) {
-    if (await deliver(workbook(bookSheets(r)), `${slug(t('book')).toLowerCase()}-${periodKey(mode, anchor)}.xlsx`) !== false) toast(t('saved'));
+    if (await deliver(kind === 'book' ? workbook(bookSheets(r)) : makePdf(t('book'), mode, anchor, bookSheets(r)), `${slug(t('book')).toLowerCase()}-${periodKey(mode, anchor)}.${kind === 'book' ? 'xlsx' : 'pdf'}`) !== false) toast(t('saved'));
     return;
   }
   const { sheets, exp, files } = buildExport(r), name = `beautybook-${periodKey(mode, anchor)}`;
+  // Im PDF ohne die Blätter, die nur Bekanntes wiederholen (alles steht in den Buchungen) und ohne Preisliste
+  const doc = kind === 'xlsx' ? null : makePdf('Beauty Book', mode, anchor, sheets.filter(s => ![t('income'), t('expenses'), t('treatments')].includes(s.name)));
   const book = workbook(sheets);
-  let blob = book, missing = 0;
+  let blob = kind === 'pdf' ? doc : book, missing = 0;
   if (kind === 'zip') {
-    const out = [{ name: `${name}.xlsx`, data: new Uint8Array(await book.arrayBuffer()) }];
+    const out = [{ name: `${name}.xlsx`, data: new Uint8Array(await book.arrayBuffer()) }, { name: `${name}.pdf`, data: new Uint8Array(await doc.arrayBuffer()) }];
     for (const e of exp) if (e.receipt) {
       const f = await store.getReceipt(e.receipt.id);
       f ? out.push({ name: `${slug(t('receipt'))}/${files.get(e.id)}`, data: new Uint8Array(f.buf) }) : missing++;
@@ -857,7 +867,7 @@ const actions = {
   shop: (_, id) => { const s = byId('shops', id); if (!s) return; ['fVendor', 'fCat'].forEach(k => { draft.touched.add(k); $('#' + k).classList.remove('auto'); }); useShop(s); },
   'shop-save': () => { const name = $('#fVendor').value.trim(); if (commit(s => s.shops.push({ id: uid(), name, cat: $('#fCat').value, pay: draft.pay }))) { drawShops(); toast(t('saved')); } },
   closing: v => closingForm(v), export: () => openExport(ui.mode, ui.anchor),
-  book: async (v, _, b) => { const [mode, anchor] = v.split('|'); b.disabled = true; try { await runExport('book', { mode, anchor }); } catch (e) { console.warn(e); toast(t('exportFail')); } b.disabled = false; },
+  book: async (v, _, b) => { const [mode, anchor, kind] = v.split('|'); b.disabled = true; try { await runExport(kind, { mode, anchor }); } catch (e) { console.warn(e); toast(t('exportFail')); } b.disabled = false; },
   'export-profile': () => { const p = draft.p; if (Object.keys(p).length && !commit(s => Object.assign(s.profile, p))) return; openExport('month', today()); },
   xmode: v => { ui.x.mode = v; render(); $(`[data-act=xmode][data-v=${v}]`).focus(); }, xmove: v => { ui.x.anchor = +v ? shift(ui.x.mode, ui.x.anchor, +v) : today(); render(); },
   xgo: async (v, _, b) => { b.disabled = true; try { await runExport(v); } catch (e) { console.warn(e); toast(t('exportFail')); } b.disabled = false; },
