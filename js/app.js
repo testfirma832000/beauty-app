@@ -4,7 +4,7 @@ import { uid, esc, parseMoney, parseCustomer, centsToInput, today, addDays, isDa
 import * as store from './store.js';
 import { stamp } from './merge.js';
 import * as cloud from './sync.js';
-import { dayTotals, lastEnd, closingSums, isStale, cashDays, FIELDS } from './cash.js';
+import { dayTotals, lastEnd, closingSums, isStale, cashDays, cashBook, FIELDS } from './cash.js';
 import { vouchers, voucherId, nextNo, noTaken } from './vouchers.js';
 import { workbook, zip } from './xlsx.js';
 import { readReceipt, shrinkImage, pdfImages } from './receipt.js';
@@ -19,7 +19,7 @@ try { prefs = JSON.parse(localStorage.getItem(store.PREFS) || '{}') || {}; } cat
 prefs = { remind: ['off', 'week', 'month'].includes(prefs.remind) ? prefs.remind : 'month', exported: String(prefs.exported ?? ''), theme: ['auto', 'light', 'dark'].includes(prefs.theme) ? prefs.theme : 'auto', lang: prefs.lang || (navigator.language?.startsWith('de') ? 'de' : 'en') };
 setLang(prefs.lang);
 
-const ui = { tab: 'overview', mode: 'day', anchor: today(), month: today(), bucket: null, cat: '', q: '' };
+const ui = { tab: 'overview', mode: 'day', anchor: today(), month: today(), bucket: null, cat: '', q: '', x: { mode: 'day', anchor: today() } };
 let draft = null;   // geöffnetes Formular
 
 function savePrefs() { try { localStorage.setItem(store.PREFS, JSON.stringify(prefs)); } catch { /* nur Komfort */ } }
@@ -55,6 +55,7 @@ const I = {
   treatments: '<path d="M12 3c1 5 4 8 9 9-5 1-8 4-9 9-1-5-4-8-9-9 5-1 8-4 9-9z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>',
+  xport: '<path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/>',
   left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
   cloud: '<path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 8.5a4.8 4.8 0 0 1-.5 9.5z"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
@@ -78,10 +79,10 @@ function applyTheme() {
 function render() {
   document.documentElement.lang = lang;
   $('#top').innerHTML = `<h1>${t(ui.tab)}</h1><span class="grow"></span><button class="icon cloud" id="cloud" data-act="sync" hidden>${icon('cloud')}<i></i></button><button class="avatar" data-act="profile" aria-label="${t('profile')}">${avatar()}</button>`;
-  $('#nav').innerHTML = `<div class="brand"><img src="icons/icon.svg" width="32" height="32" alt="">Beauty Book</div>` + ['overview', 'income', 'expenses', 'treatments'].map(k =>
+  $('#nav').innerHTML = `<div class="brand"><img src="icons/icon.svg" width="32" height="32" alt="">Beauty Book</div>` + ['overview', 'income', 'expenses', 'treatments', 'xport'].map(k =>
     `<button data-act="tab" data-v="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${t(k)}</span></button>`).join('');
   drawCloud();
-  main.innerHTML = { overview, income: () => ledger('income'), expenses: () => ledger('expenses'), treatments }[ui.tab]();
+  main.innerHTML = { overview, income: () => ledger('income'), expenses: () => ledger('expenses'), treatments, xport }[ui.tab]();
 }
 
 function cloudText() {
@@ -160,21 +161,22 @@ function overview() {
     ${ui.mode === 'day' ? list(t('income'), inc.map(e => entryRow('income', e))) + list(t('expenses'), exp.map(e => entryRow('expenses', e)))
       : list(t('topTreatments'), [...treat.values()].sort((x, y) => y.c - x.c).map(x => `<div class="row flat"><span>${esc(x.name)}<small>${x.n} ×</small></span><span class="num">${money(x.c)}</span></div>`))
       + list(t('byCat'), [...cats].sort((x, y) => y[1] - x[1]).map(([k, c]) => `<div class="row flat"><span>${esc(expCat(k))}</span><span class="num">${money(c)}</span></div>`))}
-    ${ui.mode === 'week' || ui.mode === 'month' ? list(t('closings'), cashDays(state, r).filter(d => d.date <= today()).map(closingRow)) : ''}
+    ${ui.mode === 'day' ? '' : `<section class="card"><h2>${t(ui.mode === 'year' ? 'book' : 'closings')}</h2>${ui.mode === 'year' ? `<p class="small dim">${t('bookHint')}</p>` : `<div class="rows">${cashDays(state, r).filter(d => d.date <= today()).map(closingRow).join('')}</div>`}${bookBtn(ui.mode, ui.anchor)}</section>`}
     ${inc.length + exp.length ? '' : `<p class="empty wide">${t('noEntries')}</p>`}
-  </div><p class="tools"><button class="btn" data-act="export">${icon('income')}${t('export')}</button></p>${fab(['add-expenses', 'addExpense'], ['add-income', 'addIncome'])}`;
+  </div><p class="tools"><button class="btn" data-act="export">${icon('xport')}${t('export')}</button></p>${fab(['add-expenses', 'addExpense'], ['add-income', 'addIncome'])}`;
 }
 
 // ---------- Kassenabschluss ----------
 const signed = c => (c > 0 ? '+' : '') + money(c);
+const bookBtn = (mode, a) => `<div style="margin-top:12px"><button class="btn" type="button" data-act="book" data-v="${mode}|${a}">${icon('xport')}${t('bookX')}</button></div>`;
 function closingCard(date) {
   if (date > today()) return '';
   const c = state.closings.find(x => x.date === date);
-  if (!c) return `<section class="card"><h2>${t('closing')}</h2><p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p><button class="btn" data-act="closing" data-v="${date}">${t('closeDay')}</button></section>`;
+  if (!c) return `<section class="card"><h2>${t('closing')}</h2><p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p><button class="btn" data-act="closing" data-v="${date}">${t('closeDay')}</button>${bookBtn('day', date)}</section>`;
   const s = closingSums(c), line = (l, v) => `<div class="row flat"><span>${l}</span><span class="num">${v}</span></div>`;
   return `<section class="card"><h2>${t('closing')}</h2>${isStale(state, c) ? `<p class="err" role="status">${t('stale')}</p>` : ''}<div class="rows">
     ${line(t('cCount'), money(c.counted))}${line(t('cDiff'), signed(s.diff))}${line(t('cEnd'), money(s.end))}${line(t('pIn'), money(c.ppIn))}</div>
-    <button class="link" data-act="closing" data-v="${date}">${t('open')}</button></section>`;
+    <button class="link" data-act="closing" data-v="${date}">${t('open')}</button>${bookBtn('day', date)}</section>`;
 }
 function closingRow({ date, closing: c }) {
   const stale = c && isStale(state, c), diff = c && closingSums(c).diff;
@@ -222,26 +224,40 @@ function saveClosing() {
 
 // ---------- Export ----------
 const ALL = { start: '0000-01-01', end: '9999-12-31' };
-const xrange = () => draft.mode === 'all' ? ALL : range(draft.mode, draft.anchor);
-function exportForm(mode = ui.tab === 'overview' ? ui.mode : 'month', anchor = ui.tab === 'overview' ? ui.anchor : ui.month) {
-  draft = { kind: 'export', mode, anchor };
-  openSheet(t('export'), '<div class="stack" id="xb"></div>', { save: false });
-  drawExport();
+const xrange = () => ui.x.mode === 'all' ? ALL : range(ui.x.mode, ui.x.anchor);
+function openExport(mode, anchor) { if (sheet.open) sheet.close(); ui.x = { mode, anchor }; ui.tab = 'xport'; render(); scrollTo(0, 0); }
+// Auswahl des Zeitraums: Tag über Kalender, Monat und Jahr über Listen
+function periodPicker() {
+  const { mode, anchor } = ui.x, y = +anchor.slice(0, 4), m = anchor.slice(5, 7);
+  if (mode === 'all') return '';
+  if (mode === 'week') return periodNav(mode, anchor, 'xmove');
+  if (mode === 'day') return field(t('chooseDay'), input('xDay', anchor, 'type="date" required'));
+  const has = ['income', 'expenses', 'closings'].flatMap(k => state[k].map(e => +e.date.slice(0, 4))), now = +today().slice(0, 4);
+  const from = Math.min(now - 1, y, ...has), to = Math.max(now, y, ...has), years = Array.from({ length: to - from + 1 }, (_, i) => to - i);
+  const year = field(t(mode === 'year' ? 'chooseYear' : 'yearL'), `<select class="inp" id="xYear">${years.map(v => `<option ${v === y ? 'selected' : ''}>${v}</option>`).join('')}</select>`);
+  if (mode === 'year') return year;
+  const months = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
+  return `<div class="two">${field(t('chooseMonth'), `<select class="inp" id="xMonth">${months.map(v => `<option value="${v}" ${v === m ? 'selected' : ''}>${fmt(`2026-${v}-01`, { month: 'long' })}</option>`).join('')}</select>`)}${year}</div>`;
 }
-function drawExport() {
-  const d = draft, r = xrange(), n = k => inRange(state[k], r).length;
-  $('#xb').innerHTML = `<p class="small dim">${t('exportHint')}</p>
-    <div class="seg" role="group" aria-label="${t('period')}">${['day', 'week', 'month', 'year', 'all'].map(m => `<button type="button" data-act="xmode" data-v="${m}" aria-pressed="${d.mode === m}">${t(m === 'all' ? 'everything' : m)}</button>`).join('')}</div>
-    ${d.mode === 'all' ? '' : periodNav(d.mode, d.anchor, 'xmove')}
-    <div class="card rows">${['income', 'expenses', 'closings'].map(k => `<div class="row flat"><span>${t(k)}</span><span class="num">${n(k)}</span></div>`).join('')}</div>${errBox}
-    <button class="btn primary" type="button" data-act="xgo" data-v="xlsx">${t('xlsx')}</button><button class="btn" type="button" data-act="xgo" data-v="zip">${t('zip')}</button>
-    ${segRow(t('remind'), 'remind', ['off', 'week', 'month'].map(k => [k, t('r_' + k)]), prefs.remind)}`;
+function xport() {
+  const r = xrange(), inc = inRange(state.income, r), exp = inRange(state.expenses, r), clo = inRange(state.closings, r), a = sum(inc), b = sum(exp);
+  const row = (l, v, small) => `<div class="row flat"><span>${l}${small ? `<small>${small}</small>` : ''}</span><span class="num">${v}</span></div>`;
+  return `<div class="stack">
+    <div class="seg" role="group" aria-label="${t('period')}">${['day', 'week', 'month', 'year', 'all'].map(m => `<button type="button" data-act="xmode" data-v="${m}" aria-pressed="${ui.x.mode === m}">${t(m === 'all' ? 'everything' : m)}</button>`).join('')}</div>
+    ${periodPicker()}
+    <section class="card"><h2>${t('xAll')}</h2><p class="small dim">${t('exportHint')}</p><div class="rows">
+      ${row(t('income'), money(a), `${inc.length} ×`)}${row(t('expenses'), money(b), `${exp.length} ×`)}${row(t('profit'), money(a - b))}${row(t('closings'), clo.length)}</div>
+      ${inc.length + exp.length + clo.length ? '' : `<p class="dim">${t('xNone')}</p>`}
+      <div class="stack" style="margin-top:12px"><button class="btn primary" type="button" data-act="xgo" data-v="xlsx">${t('xlsx')}</button><button class="btn" type="button" data-act="xgo" data-v="zip">${t('zip')}</button></div></section>
+    <section class="card"><h2>${t('book')}</h2><p class="small dim">${t('bookHint')}</p><div class="rows">${row(t('bookEnd'), money(cashBook(state, r).end))}</div>
+      <button class="btn" type="button" style="margin-top:12px" data-act="xgo" data-v="book">${t('bookX')}</button></section>
+    <section class="card">${segRow(t('remind'), 'remind', ['off', 'week', 'month'].map(k => [k, t('r_' + k)]), prefs.remind)}</section></div>`;
 }
 const periodKey = (mode, a) => mode === 'all' ? 'all' : mode === 'year' ? a.slice(0, 4) : mode === 'month' ? a.slice(0, 7) : mode === 'week' ? range('week', a).start : a;
 const slug = s => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 function buildExport(r) {
   const by = k => inRange(state[k], r).sort((a, b) => a.date.localeCompare(b.date));
-  const inc = by('income'), exp = by('expenses'), clo = by('closings'), D = date => ({ date }), M = cents => ({ cents });
+  const inc = by('income'), exp = by('expenses'), D = date => ({ date }), M = cents => ({ cents });
   const files = new Map(), names = new Set();
   exp.forEach(e => {
     if (!e.receipt) return;
@@ -254,12 +270,21 @@ function buildExport(r) {
   const sheets = [
     { name: t('sums'), widths: [24, 16, 16, 16], head: ['', t('income'), t('expenses'), t('profit')],
       rows: [payRow(t('cash'), 'cash'), payRow('PayPal', 'paypal'), payRow(t('bank'), 'bank'), payRow(t('noPay'), '')], total: [t('total'), M(sum(inc)), M(sum(exp)), M(sum(inc) - sum(exp))] },
+    // Jede Einnahme und Ausgabe einzeln, zeitlich sortiert
+    { name: t('bookings'), widths: [12, 12, 44, 26, 12, 16, 14, 14, 28, 18, 44, 30], head: [t('date'), t('kind'), t('text'), t('category'), t('customer'), t('pay'), t('inCol'), t('outCol'), t('vUsed'), t('vNoL'), t('receiptFile'), t('note')],
+      rows: [...inc.map(e => ({ e, inc: true })), ...exp.map(e => ({ e }))].sort((a, b) => a.e.date.localeCompare(b.e.date)).map(({ e, inc }) => inc
+        ? [D(e.date), t('inCol'), incomeText(e), '', e.kid ?? '', e.pay === 'voucher' ? t('voucher') : payName(e.pay), M(e.cents), '', M(e.vou || null), voucherNo(e), '', e.note]
+        : [D(e.date), t('outCol'), e.vendor || expCat(e.cat), expCat(e.cat), '', payName(e.pay), '', M(e.cents), '', '', files.get(e.id) ?? '', e.note]),
+      total: [t('total'), '', '', '', '', '', M(sum(inc)), M(sum(exp)), M(inc.reduce((n, e) => n + (e.vou || 0), 0))] },
     { name: t('income'), widths: [12, 44, 14, 14, 18, 28, 32, 12, 30], head: [t('date'), t('treatments'), t('amount'), t('pay'), t('vNoL'), t('vUsed'), t('vLeft'), t('customer'), t('note')],
       rows: inc.map(e => [D(e.date), e.items.map(itemName).join(', '), M(e.cents), e.pay === 'voucher' ? t('voucher') : payName(e.pay), voucherNo(e), M(e.vou || null), M(e.vface - e.vou || null), e.kid ?? '', e.note]), total: [t('total'), '', M(sum(inc)), '', '', M(inc.reduce((n, e) => n + (e.vou || 0), 0))] },
+    // Jede einzelne Behandlung oder jeder Gutschein mit Preis, auch bei mehreren in einer Einnahme
+    { name: t('positions'), widths: [12, 44, 28, 14, 12, 16], head: [t('date'), t('name'), t('topic'), t('price'), t('customer'), t('pay')],
+      rows: inc.flatMap(e => e.items.map(i => { const x = i.tid && byId('treatments', i.tid), c = x && catOf(x.cat); return [D(e.date), itemName(i), i.voucher ? t('voucher') : c ? tr(c) : '', M(i.cents), e.kid ?? '', [e.vou && t('voucher'), e.pay !== 'voucher' && payName(e.pay)].filter(Boolean).join(' + ')]; })),
+      total: [t('total'), '', '', M(inc.reduce((n, e) => n + sum(e.items), 0))] },
     { name: t('expenses'), widths: [12, 30, 26, 14, 14, 44, 30], head: [t('date'), t('vendor'), t('category'), t('amount'), t('payE'), t('receiptFile'), t('note')],
       rows: exp.map(e => [D(e.date), e.vendor, expCat(e.cat), M(e.cents), payName(e.pay), files.get(e.id) ?? '', e.note]), total: [t('total'), '', '', M(sum(exp))] },
-    { name: t('closings'), widths: [12, ...Array(13).fill(16), 30], head: [t('date'), t('cStart'), t('cIn'), t('cOut'), t('cExp'), t('cCount'), t('cDiff'), t('cTake'), t('cEnd'), t('pIn'), t('pOut'), t('pNet'), t('pCount'), `PayPal ${t('cDiff')}`, t('note')],
-      rows: clo.map(c => { const s = closingSums(c); return [D(c.date), M(c.start), M(c.cashIn), M(c.cashOut), M(s.expected), M(c.counted), M(s.diff), M(c.withdrawn), M(s.end), M(c.ppIn), M(c.ppOut), M(s.ppNet), M(c.ppCounted), M(s.ppDiff), [c.note, isStale(state, c) && t('staleShort')].filter(Boolean).join(' · ')]; }) },
+    ...bookSheets(r),
     // Immer alle Gutscheine mit heutigem Stand, unabhängig vom Zeitraum
     { name: t('vouchers'), widths: [18, 12, 44, 14, 14, 14, 12], head: [t('vNoL'), t('vSold'), t('name'), t('vFace'), t('vDone'), t('vBalance'), t('customer')],
       rows: vouchers(state).map(v => [v.no, D(v.date), treatName(v), M(v.cents), M(v.used), M(v.left), v.kid ?? '']), total: [t('total'), '', '', ...['cents', 'used', 'left'].map(k => M(vouchers(state).reduce((n, v) => n + v[k], 0)))] },
@@ -267,8 +292,33 @@ function buildExport(r) {
   ];
   return { sheets, exp, files };
 }
-async function runExport(kind) {
-  const d = draft, { sheets, exp, files } = buildExport(xrange()), name = `beautybook-${periodKey(d.mode, d.anchor)}`;
+const closingSheet = clo => { const D = date => ({ date }), M = cents => ({ cents }); return { name: t('closings'), widths: [12, ...Array(13).fill(16), 30], head: [t('date'), t('cStart'), t('cIn'), t('cOut'), t('cExp'), t('cCount'), t('cDiff'), t('cTake'), t('cEnd'), t('pIn'), t('pOut'), t('pNet'), t('pCount'), `PayPal ${t('cDiff')}`, t('note')],
+      rows: clo.map(c => { const s = closingSums(c); return [D(c.date), M(c.start), M(c.cashIn), M(c.cashOut), M(s.expected), M(c.counted), M(s.diff), M(c.withdrawn), M(s.end), M(c.ppIn), M(c.ppOut), M(s.ppNet), M(c.ppCounted), M(s.ppDiff), [c.note, isStale(state, c) && t('staleShort')].filter(Boolean).join(' · ')]; }) }; };
+const incomeText = e => e.items.map(itemName).join(', ');
+// Kassenbuch (bar), PayPal-Buchungen und Tagesabschlüsse als eigene Blätter
+function bookSheets(r) {
+  const D = date => ({ date }), M = cents => ({ cents }), pos = c => c > 0 ? M(c) : '', neg = c => c < 0 ? M(-c) : '';
+  const { open, rows, end } = cashBook(state, r), tot = f => M(rows.reduce((n, x) => n + Math.max(0, f * x.cents), 0));
+  const text = x => x.kind === 'income' ? incomeText(x.entry) : x.kind === 'expense' ? x.entry.vendor || expCat(x.entry.cat) : t('k_' + x.kind);
+  const kind = x => t({ income: 'inCol', expense: 'outCol' }[x.kind] ?? 'closing');
+  const line = x => [D(x.date), kind(x), text(x), x.entry?.kid ?? '', pos(x.cents), neg(x.cents), M(x.balance), x.entry?.note ?? ''];
+  const pp = [...inRange(state.income, r).filter(e => e.pay === 'paypal' && e.cents).map(e => ({ date: e.date, kind: 'income', cents: e.cents, entry: e })),
+    ...inRange(state.expenses, r).filter(e => e.pay === 'paypal' && e.cents).map(e => ({ date: e.date, kind: 'expense', cents: -e.cents, entry: e }))].sort((a, b) => a.date.localeCompare(b.date));
+  let run = 0; pp.forEach(x => { x.balance = run += x.cents; });
+  const widths = [12, 18, 44, 12, 14, 14, 14, 30], head = last => [t('date'), t('kind'), t('text'), t('customer'), t('inCol'), t('outCol'), t(last), t('note')];
+  return [
+    { name: t('book'), widths, head: head('balance'), rows: [[r === ALL ? '' : D(r.start), '', t('k_open'), '', '', '', M(open), ''], ...rows.map(line)], total: [t('k_end'), '', '', '', tot(1), tot(-1), M(end)] },
+    { name: 'PayPal', widths, head: head('cum'), rows: pp.map(line), total: [t('total'), '', '', '', M(pp.reduce((n, x) => n + Math.max(0, x.cents), 0)), M(pp.reduce((n, x) => n + Math.max(0, -x.cents), 0)), M(run)] },
+    closingSheet(inRange(state.closings, r).sort((a, b) => a.date.localeCompare(b.date))),
+  ];
+}
+async function runExport(kind, { mode, anchor } = ui.x) {
+  const r = mode === 'all' ? ALL : range(mode, anchor), isBook = kind === 'book';
+  if (isBook) {
+    if (await deliver(workbook(bookSheets(r)), `${slug(t('book')).toLowerCase()}-${periodKey(mode, anchor)}.xlsx`) !== false) toast(t('saved'));
+    return;
+  }
+  const { sheets, exp, files } = buildExport(r), name = `beautybook-${periodKey(mode, anchor)}`;
   const book = workbook(sheets);
   let blob = book, missing = 0;
   if (kind === 'zip') {
@@ -280,7 +330,7 @@ async function runExport(kind) {
     blob = new Blob([zip(out)], { type: 'application/zip' });
   }
   if (await deliver(blob, `${name}.${kind}`) === false) return;
-  markExported(d.mode, d.anchor);
+  markExported(mode, anchor);
   if (missing) toast(`${t('missing')} ${missing}`); else toast(t('saved'));
 }
 // Fällig ist immer der letzte abgeschlossene Zeitraum, wenn es dort Einträge gibt
@@ -292,7 +342,7 @@ function duePeriod() {
 function markExported(mode, anchor) {
   const end = mode === 'all' ? today() : range(mode, anchor).end, due = duePeriod();
   if (due && end >= range(prefs.remind, due).end && (mode === 'all' || range(mode, anchor).start <= range(prefs.remind, due).start)) {
-    prefs.exported = range(prefs.remind, due).end; savePrefs(); if (ui.tab === 'overview') render();
+    prefs.exported = range(prefs.remind, due).end; savePrefs();
   }
 }
 function dueBanner() {
@@ -806,12 +856,13 @@ const actions = {
   shops: () => shopsSheet(), 'edit-shop': (_, id) => shopForm(id && byId('shops', id)),
   shop: (_, id) => { const s = byId('shops', id); if (!s) return; ['fVendor', 'fCat'].forEach(k => { draft.touched.add(k); $('#' + k).classList.remove('auto'); }); useShop(s); },
   'shop-save': () => { const name = $('#fVendor').value.trim(); if (commit(s => s.shops.push({ id: uid(), name, cat: $('#fCat').value, pay: draft.pay }))) { drawShops(); toast(t('saved')); } },
-  closing: v => closingForm(v), export: () => exportForm(),
-  'export-profile': () => { const p = draft.p; if (Object.keys(p).length && !commit(s => Object.assign(s.profile, p))) return; render(); exportForm('month', today()); },
-  xmode: v => { draft.mode = v; drawExport(); }, xmove: v => { draft.anchor = +v ? shift(draft.mode, draft.anchor, +v) : today(); drawExport(); },
-  xgo: async (v, _, b) => { b.disabled = true; try { await runExport(v); } catch (e) { console.warn(e); if ($('#err')) fail(t('exportFail')); } b.disabled = false; },
-  remind: v => { prefs.remind = v; savePrefs(); drawExport(); if (ui.tab === 'overview') render(); },
-  due: () => exportForm(prefs.remind, duePeriod()), 'due-done': () => { prefs.exported = range(prefs.remind, duePeriod()).end; savePrefs(); render(); },
+  closing: v => closingForm(v), export: () => openExport(ui.mode, ui.anchor),
+  book: async (v, _, b) => { const [mode, anchor] = v.split('|'); b.disabled = true; try { await runExport('book', { mode, anchor }); } catch (e) { console.warn(e); toast(t('exportFail')); } b.disabled = false; },
+  'export-profile': () => { const p = draft.p; if (Object.keys(p).length && !commit(s => Object.assign(s.profile, p))) return; openExport('month', today()); },
+  xmode: v => { ui.x.mode = v; render(); $(`[data-act=xmode][data-v=${v}]`).focus(); }, xmove: v => { ui.x.anchor = +v ? shift(ui.x.mode, ui.x.anchor, +v) : today(); render(); },
+  xgo: async (v, _, b) => { b.disabled = true; try { await runExport(v); } catch (e) { console.warn(e); toast(t('exportFail')); } b.disabled = false; },
+  remind: v => { prefs.remind = v; savePrefs(); render(); $(`[data-act=remind][data-v=${v}]`).focus(); },
+  due: () => openExport(prefs.remind, duePeriod()), 'due-done': () => { prefs.exported = range(prefs.remind, duePeriod()).end; savePrefs(); render(); },
   'edit-income': (_, id) => incomeForm(byId('income', id)), 'edit-expenses': (_, id) => expenseForm(byId('expenses', id)), 'edit-treatment': (_, id) => treatmentForm(byId('treatments', id)),
   profile: () => profileForm(), save: (_, __, b) => saveSheet(b), delete: removeEntry, close: () => sheet.close(),
   view: viewReceipt, 'close-viewer': () => viewer.close(), 'get-receipt': () => deliver(new Blob([viewer.file.buf], { type: viewer.file.type }), viewer.file.name),
@@ -848,6 +899,8 @@ document.addEventListener('input', e => {
   if (draft?.touched) { draft.touched.add(el.id); el.classList.remove('auto'); }
 });
 document.addEventListener('change', async e => {
+  const pick = { xDay: v => isDate(v) && v, xMonth: v => `${ui.x.anchor.slice(0, 4)}-${v}-01`, xYear: v => `${v}-${ui.x.anchor.slice(5, 7)}-01` }[e.target.id]?.(e.target.value);
+  if (pick) { ui.x.anchor = pick; const id = e.target.id; render(); $('#' + id)?.focus(); return; }
   const el = e.target;
   if (el.id === 'fCat' && $('#newCat')) { $('#newCat').hidden = el.value !== '+'; if (el.value === '+') $('#fNewCat').focus(); }
   const f = el.dataset.file && el.files[0];

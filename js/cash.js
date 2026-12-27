@@ -32,3 +32,25 @@ export function cashDays(state, r) {
     .map(x => x.date).filter(d => d >= r.start && d <= r.end));
   return [...days].sort().reverse().map(date => ({ date, closing: state.closings.find(c => c.date === date) }));
 }
+
+// Kassenbuch: jede Bar-Bewegung einzeln mit laufendem Bestand. Der Bestand wird ab dem ersten Eintrag mitgerechnet,
+// damit ein einzelner Tag oder Monat mit dem richtigen Anfangsbestand beginnt.
+export function cashBook(state, r) {
+  const day = new Map(), get = d => day.get(d) ?? day.set(d, { in: [], out: [], closing: null }).get(d);
+  state.income.forEach(e => { if (e.pay === 'cash' && e.cents) get(e.date).in.push(e); });
+  state.expenses.forEach(e => { if (e.pay === 'cash' && e.cents) get(e.date).out.push(e); });
+  state.closings.forEach(c => { get(c.date).closing = c; });
+  let balance = 0, open = 0;
+  const rows = [];
+  for (const date of [...day.keys()].sort()) {
+    if (date > r.end) break;
+    const { in: ins, out, closing: c } = day.get(date);
+    const add = (kind, cents, entry = null) => { if (!cents) return; balance += cents; if (date >= r.start) rows.push({ date, kind, cents, entry, balance }); };
+    if (c) add('start', c.start - balance);
+    ins.forEach(e => add('income', e.cents, e));
+    out.forEach(e => add('expense', -e.cents, e));
+    if (c) { add('diff', c.counted - balance, c); add('take', -c.withdrawn, c); }
+    if (date < r.start) open = balance;
+  }
+  return { open, rows, end: balance };
+}

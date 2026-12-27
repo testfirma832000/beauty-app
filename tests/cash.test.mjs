@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dayTotals, lastEnd, closingSums, isStale, cashDays } from '../js/cash.js';
+import { dayTotals, lastEnd, closingSums, isStale, cashDays, cashBook } from '../js/cash.js';
 
 const s = { income: [{ date: '2026-12-01', cents: 7800, pay: 'cash' }, { date: '2026-12-01', cents: 5000, pay: 'paypal' }, { date: '2026-12-01', cents: 100 }],
   expenses: [{ date: '2026-12-01', cents: 1250, pay: 'cash' }, { date: '2026-12-02', cents: 900, pay: 'bank' }], closings: [] };
@@ -14,4 +14,16 @@ test('Tagesabschluss', () => {
   assert.equal(isStale({ ...st, income: st.income.slice(1) }, c), true);
   assert.equal(lastEnd(st, '2026-12-05'), 10000); assert.equal(lastEnd(st, '2026-12-01'), null);
   assert.deepEqual(cashDays(st, { start: '2026-12-01', end: '2026-12-31' }).map(d => d.date), ['2026-12-01']);
+});
+
+test('Kassenbuch', () => {
+  const st = { income: [{ date: '2026-12-01', cents: 7800, pay: 'cash' }, { date: '2026-12-02', cents: 1000, pay: 'cash' }, { date: '2026-12-02', cents: 5000, pay: 'paypal' }, { date: '2026-12-02', cents: 0, pay: 'voucher', vou: 100 }],
+    expenses: [{ date: '2026-12-01', cents: 1250, pay: 'cash' }, { date: '2026-12-03', cents: 900, pay: 'bank' }],
+    closings: [{ date: '2026-12-01', start: 10000, counted: 16500, withdrawn: 6500 }] };
+  const all = cashBook(st, { start: '0000-01-01', end: '9999-12-31' });
+  assert.deepEqual(all.rows.map(x => [x.kind, x.cents, x.balance]), [['start', 10000, 10000], ['income', 7800, 17800], ['expense', -1250, 16550], ['diff', -50, 16500], ['take', -6500, 10000], ['income', 1000, 11000]]);
+  const d = cashBook(st, { start: '2026-12-02', end: '2026-12-02' });
+  assert.deepEqual([d.open, d.rows.length, d.end], [10000, 1, 11000]);
+  const empty = cashBook(st, { start: '2026-11-01', end: '2026-11-30' });
+  assert.deepEqual([empty.open, empty.rows.length, empty.end], [0, 0, 0]);
 });
