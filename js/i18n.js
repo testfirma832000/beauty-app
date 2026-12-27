@@ -53,6 +53,7 @@ export const T = {
   k_open: ['Anfangsbestand', 'Opening balance'], k_start: ['Anfangsbestand laut Abschluss angepasst', 'Opening balance adjusted per closing'], k_diff: ['Kassendifferenz', 'Cash difference'], k_take: ['Entnahme', 'Withdrawal'], k_end: ['Endbestand', 'Closing balance'],
   bookings: ['Buchungen', 'Transactions'], positions: ['Positionen', 'Items'], kind: ['Art', 'Type'], inCol: ['Einnahme', 'In'], outCol: ['Ausgabe', 'Out'], balance: ['Bestand', 'Balance'], cum: ['Summe laufend', 'Running total'],
   pdf: ['PDF-Datei', 'PDF file'], created: ['Erstellt am', 'Created on'], pageOf: ['Seite {n} von {m}', 'Page {n} of {m}'],
+  takes: ['Barentnahmen', 'Cash withdrawals'], take: ['Barentnahme', 'Cash withdrawal'], takeHint: ['zählt nicht als Ausgabe', 'not counted as an expense'],
   errPay: ['Bitte die Zahlungsart auswählen.', 'Please choose a payment method.'], errCustomer: ['Die Kunden-ID muss eine Zahl von 1 bis 9999 sein.', 'The customer ID must be a number from 1 to 9999.'],
   vendor: ['Wofür / Geschäft', 'What for / shop'], receipt: ['Beleg', 'Receipt'], takePhoto: ['Foto aufnehmen', 'Take photo'], chooseFile: ['Bild oder PDF', 'Image or PDF'],
   receiptHint: ['Betrag, Datum und Geschäft werden aus dem Beleg vorausgefüllt.', 'Amount, date and shop are filled in from the receipt.'],

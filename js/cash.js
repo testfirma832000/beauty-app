@@ -33,6 +33,10 @@ export function cashDays(state, r) {
   return [...days].sort().reverse().map(date => ({ date, closing: state.closings.find(c => c.date === date) }));
 }
 
+// Barentnahmen aus den Abschlüssen. Sie mindern die Kasse, sind aber keine Ausgabe und ändern den Gewinn nicht.
+export const takings = (state, r) => state.closings.filter(c => c.withdrawn > 0 && c.date >= r.start && c.date <= r.end)
+  .map(c => ({ date: c.date, cents: c.withdrawn, note: c.note ?? '' })).sort((a, b) => a.date.localeCompare(b.date));
+
 // Kassenbuch: jede Bar-Bewegung einzeln mit laufendem Bestand. Der Bestand wird ab dem ersten Eintrag mitgerechnet,
 // damit ein einzelner Tag oder Monat mit dem richtigen Anfangsbestand beginnt.
 export function cashBook(state, r) {

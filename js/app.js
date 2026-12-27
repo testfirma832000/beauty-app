@@ -4,7 +4,7 @@ import { uid, esc, parseMoney, parseCustomer, centsToInput, today, addDays, isDa
 import * as store from './store.js';
 import { stamp } from './merge.js';
 import * as cloud from './sync.js';
-import { dayTotals, lastEnd, closingSums, isStale, cashDays, cashBook, FIELDS } from './cash.js';
+import { dayTotals, lastEnd, closingSums, isStale, cashDays, cashBook, takings, FIELDS } from './cash.js';
 import { vouchers, voucherId, nextNo, noTaken } from './vouchers.js';
 import { pdf } from './pdf.js';
 import { workbook, zip } from './xlsx.js';
@@ -144,7 +144,7 @@ function entryRow(kind, e, showDate) {
 function overview() {
   const r = range(ui.mode, ui.anchor), inc = inRange(state.income, r), exp = inRange(state.expenses, r);
   const a = sum(inc), b = sum(exp);
-  const treat = new Map(), cats = new Map();
+  const took = sum(takings(state, r)), treat = new Map(), cats = new Map();
   inc.forEach(e => e.items.forEach(i => { const k = i.voucher ? 'voucher' : i.tid || i.de, x = treat.get(k) ?? { n: 0, c: 0 }; x.n++; x.c += i.cents; x.name = i.voucher ? t('voucher') : treatName(i); treat.set(k, x); }));
   exp.forEach(e => cats.set(e.cat, (cats.get(e.cat) ?? 0) + e.cents));
   const list = (title, rows) => rows.length ? `<section class="card"><h2>${title}</h2><div class="rows">${rows.join('')}</div></section>` : '';
@@ -155,7 +155,7 @@ function overview() {
   ${periodNav(ui.mode, ui.anchor, 'move')}
   <div class="stack over">
     <section class="card sum ${ui.mode === 'day' ? 'wide' : ''}"><h2>${t('profit')}</h2><div class="big num">${money(a - b)}</div><small class="dim">${t('profitHint')}</small>
-      <dl><div><dt class="key k-in">${t('income')}</dt><dd class="num">${money(a)}</dd></div><div><dt class="key k-out">${t('expenses')}</dt><dd class="num">${money(b)}</dd></div></dl></section>
+      <dl><div><dt class="key k-in">${t('income')}</dt><dd class="num">${money(a)}</dd></div><div><dt class="key k-out">${t('expenses')}</dt><dd class="num">${money(b)}</dd></div></dl>${took ? `<div class="rows" style="margin-top:10px"><div class="row flat" style="border-top:1px solid var(--line)"><span>${t('takes')}<small>${t('takeHint')}</small></span><span class="num">${money(took)}</span></div></div>` : ''}</section>
     ${ui.mode === 'day' ? closingCard(ui.anchor) : chart()}
     ${list(t('byPay'), pays.map(([k, es]) => `<div class="row flat"><span>${k ? t(k) : t('noPay')}<small>${es.length} ×</small></span><span class="num">${money(sum(es))}</span></div>`))}
     ${used.length ? list(t('vUsed'), [`<div class="row flat"><span>${used.length} ×<small>${t('vNote')}</small></span><span class="num">${money(usedSum)}</span></div>`]) : ''}
@@ -176,7 +176,7 @@ function closingCard(date) {
   if (!c) return `<section class="card"><h2>${t('closing')}</h2><p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p><button class="btn" data-act="closing" data-v="${date}">${t('closeDay')}</button>${bookBtn('day', date)}</section>`;
   const s = closingSums(c), line = (l, v) => `<div class="row flat"><span>${l}</span><span class="num">${v}</span></div>`;
   return `<section class="card"><h2>${t('closing')}</h2>${isStale(state, c) ? `<p class="err" role="status">${t('stale')}</p>` : ''}<div class="rows">
-    ${line(t('cCount'), money(c.counted))}${line(t('cDiff'), signed(s.diff))}${line(t('cEnd'), money(s.end))}${line(t('pIn'), money(c.ppIn))}</div>
+    ${line(t('cCount'), money(c.counted))}${line(t('cDiff'), signed(s.diff))}${c.withdrawn ? line(t('take'), `−${money(c.withdrawn)}`) : ''}${line(t('cEnd'), money(s.end))}${line(t('pIn'), money(c.ppIn))}</div>
     <button class="link" data-act="closing" data-v="${date}">${t('open')}</button>${bookBtn('day', date)}</section>`;
 }
 function closingRow({ date, closing: c }) {
@@ -247,7 +247,7 @@ function xport() {
     <div class="seg" role="group" aria-label="${t('period')}">${['day', 'week', 'month', 'year', 'all'].map(m => `<button type="button" data-act="xmode" data-v="${m}" aria-pressed="${ui.x.mode === m}">${t(m === 'all' ? 'everything' : m)}</button>`).join('')}</div>
     ${periodPicker()}
     <section class="card"><h2>${t('xAll')}</h2><p class="small dim">${t('exportHint')}</p><div class="rows">
-      ${row(t('income'), money(a), `${inc.length} ×`)}${row(t('expenses'), money(b), `${exp.length} ×`)}${row(t('profit'), money(a - b))}${row(t('closings'), clo.length)}</div>
+      ${row(t('income'), money(a), `${inc.length} ×`)}${row(t('expenses'), money(b), `${exp.length} ×`)}${row(t('profit'), money(a - b))}${row(t('takes'), money(sum(takings(state, r))), t('takeHint'))}${row(t('closings'), clo.length)}</div>
       ${inc.length + exp.length + clo.length ? '' : `<p class="dim">${t('xNone')}</p>`}
       <div class="stack" style="margin-top:12px"><button class="btn primary" type="button" data-act="xgo" data-v="xlsx">${t('xlsx')}</button><button class="btn primary" type="button" data-act="xgo" data-v="pdf">${t('pdf')}</button><button class="btn" type="button" data-act="xgo" data-v="zip">${t('zip')}</button></div></section>
     <section class="card"><h2>${t('book')}</h2><p class="small dim">${t('bookHint')}</p><div class="rows">${row(t('bookEnd'), money(cashBook(state, r).end))}</div>
@@ -258,7 +258,7 @@ const periodKey = (mode, a) => mode === 'all' ? 'all' : mode === 'year' ? a.slic
 const slug = s => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 function buildExport(r) {
   const by = k => inRange(state[k], r).sort((a, b) => a.date.localeCompare(b.date));
-  const inc = by('income'), exp = by('expenses'), D = date => ({ date }), M = cents => ({ cents });
+  const inc = by('income'), exp = by('expenses'), takes = takings(state, r), D = date => ({ date }), M = cents => ({ cents });
   const files = new Map(), names = new Set();
   exp.forEach(e => {
     if (!e.receipt) return;
@@ -269,22 +269,24 @@ function buildExport(r) {
   });
   const payRow = (label, k) => [label, M(sum(inc.filter(e => (e.pay || '') === k))), M(sum(exp.filter(e => (e.pay || '') === k)))];
   const sheets = [
-    { name: t('sums'), widths: [24, 16, 16, 16], head: ['', t('income'), t('expenses'), t('profit')],
-      rows: [payRow(t('cash'), 'cash'), payRow('PayPal', 'paypal'), payRow(t('bank'), 'bank'), payRow(t('noPay'), '')], total: [t('total'), M(sum(inc)), M(sum(exp)), M(sum(inc) - sum(exp))] },
+    { name: t('sums'), widths: [24, 16, 16, 16, 16], head: ['', t('income'), t('expenses'), t('profit'), t('takes')],
+      rows: [[...payRow(t('cash'), 'cash'), '', M(sum(takes))], payRow('PayPal', 'paypal'), payRow(t('bank'), 'bank'), payRow(t('noPay'), '')], total: [t('total'), M(sum(inc)), M(sum(exp)), M(sum(inc) - sum(exp)), M(sum(takes))] },
     // Jede Einnahme und Ausgabe einzeln, zeitlich sortiert
-    { name: t('bookings'), widths: [12, 12, 44, 26, 12, 16, 14, 14, 28, 18, 44, 30], head: [t('date'), t('kind'), t('text'), t('category'), t('customer'), t('pay'), t('inCol'), t('outCol'), t('vUsed'), t('vNoL'), t('receiptFile'), t('note')],
-      rows: [...inc.map(e => ({ e, inc: true })), ...exp.map(e => ({ e }))].sort((a, b) => a.e.date.localeCompare(b.e.date)).map(({ e, inc }) => inc
-        ? [D(e.date), t('inCol'), incomeText(e), '', e.kid ?? '', e.pay === 'voucher' ? t('voucher') : payName(e.pay), M(e.cents), '', M(e.vou || null), voucherNo(e), '', e.note]
-        : [D(e.date), t('outCol'), e.vendor || expCat(e.cat), expCat(e.cat), '', payName(e.pay), '', M(e.cents), '', '', files.get(e.id) ?? '', e.note]),
-      total: [t('total'), '', '', '', '', '', M(sum(inc)), M(sum(exp)), M(inc.reduce((n, e) => n + (e.vou || 0), 0))] },
+    { name: t('bookings'), widths: [12, 14, 44, 26, 12, 16, 14, 14, 16, 28, 18, 44, 30], head: [t('date'), t('kind'), t('text'), t('category'), t('customer'), t('pay'), t('inCol'), t('outCol'), t('take'), t('vUsed'), t('vNoL'), t('receiptFile'), t('note')],
+      rows: [...inc.map(e => ({ e, inc: true })), ...exp.map(e => ({ e })), ...takes.map(e => ({ e, take: true }))].sort((a, b) => a.e.date.localeCompare(b.e.date)).map(({ e, inc, take }) => take
+        ? [D(e.date), t('k_take'), t('take'), '', '', t('cash'), '', '', M(e.cents), '', '', '', e.note] : inc
+        ? [D(e.date), t('inCol'), incomeText(e), '', e.kid ?? '', e.pay === 'voucher' ? t('voucher') : payName(e.pay), M(e.cents), '', '', M(e.vou || null), voucherNo(e), '', e.note]
+        : [D(e.date), t('outCol'), e.vendor || expCat(e.cat), expCat(e.cat), '', payName(e.pay), '', M(e.cents), '', '', '', files.get(e.id) ?? '', e.note]),
+      total: [t('total'), '', '', '', '', '', M(sum(inc)), M(sum(exp)), M(sum(takes)), M(inc.reduce((n, e) => n + (e.vou || 0), 0))] },
     { name: t('income'), widths: [12, 44, 14, 14, 18, 28, 32, 12, 30], head: [t('date'), t('treatments'), t('amount'), t('pay'), t('vNoL'), t('vUsed'), t('vLeft'), t('customer'), t('note')],
       rows: inc.map(e => [D(e.date), e.items.map(itemName).join(', '), M(e.cents), e.pay === 'voucher' ? t('voucher') : payName(e.pay), voucherNo(e), M(e.vou || null), M(e.vface - e.vou || null), e.kid ?? '', e.note]), total: [t('total'), '', M(sum(inc)), '', '', M(inc.reduce((n, e) => n + (e.vou || 0), 0))] },
     // Jede einzelne Behandlung oder jeder Gutschein mit Preis, auch bei mehreren in einer Einnahme
     { name: t('positions'), widths: [12, 44, 28, 14, 12, 16], head: [t('date'), t('name'), t('topic'), t('price'), t('customer'), t('pay')],
       rows: inc.flatMap(e => e.items.map(i => { const x = i.tid && byId('treatments', i.tid), c = x && catOf(x.cat); return [D(e.date), itemName(i), i.voucher ? t('voucher') : c ? tr(c) : '', M(i.cents), e.kid ?? '', [e.vou && t('voucher'), e.pay !== 'voucher' && payName(e.pay)].filter(Boolean).join(' + ')]; })),
       total: [t('total'), '', '', M(inc.reduce((n, e) => n + sum(e.items), 0))] },
-    { name: t('expenses'), widths: [12, 30, 26, 14, 14, 44, 30], head: [t('date'), t('vendor'), t('category'), t('amount'), t('payE'), t('receiptFile'), t('note')],
-      rows: exp.map(e => [D(e.date), e.vendor, expCat(e.cat), M(e.cents), payName(e.pay), files.get(e.id) ?? '', e.note]), total: [t('total'), '', '', M(sum(exp))] },
+    { name: t('expenses'), widths: [12, 30, 26, 14, 16, 14, 44, 30], head: [t('date'), t('vendor'), t('category'), t('amount'), t('take'), t('payE'), t('receiptFile'), t('note')],
+      rows: [...exp.map(e => [D(e.date), e.vendor, expCat(e.cat), M(e.cents), '', payName(e.pay), files.get(e.id) ?? '', e.note]), ...takes.map(e => [D(e.date), t('take'), '', '', M(e.cents), t('cash'), '', e.note])]
+        .sort((a, b) => a[0].date.localeCompare(b[0].date)), total: [t('total'), '', '', M(sum(exp)), M(sum(takes))] },
     ...bookSheets(r),
     // Immer alle Gutscheine mit heutigem Stand, unabhängig vom Zeitraum
     { name: t('vouchers'), widths: [18, 12, 44, 14, 14, 14, 12], head: [t('vNoL'), t('vSold'), t('name'), t('vFace'), t('vDone'), t('vBalance'), t('customer')],
@@ -407,10 +409,13 @@ function ledger(kind) {
   const list = inRange(state[kind], range('month', ui.month)).sort((a, b) => b.date.localeCompare(a.date));
   const days = new Map();
   list.forEach(e => days.set(e.date, [...(days.get(e.date) ?? []), e]));
+  const takes = kind === 'expenses' ? takings(state, range('month', ui.month)) : [];
+  takes.forEach(x => { if (!days.has(x.date)) days.set(x.date, []); });
+  const takeRow = d => takes.filter(x => x.date === d).map(x => `<button class="row" data-act="closing" data-v="${d}"><span>${t('take')}<small>${t('takeHint')}</small></span><span class="num dim">−${money(x.cents)}</span></button>`).join('');
   return `${periodNav('month', ui.month, 'month')}
-    <section class="card sum"><h2>${t('total')}</h2><div class="big num">${money(sum(list))}</div></section>
+    <section class="card sum"><h2>${t('total')}</h2><div class="big num">${money(sum(list))}</div>${takes.length ? `<small class="dim">${t('takes')}: ${money(sum(takes))} (${t('takeHint')})</small>` : ''}</section>
     ${kind === 'income' ? voucherCard() : ''}
-    ${[...days].map(([d, es]) => `<div class="group"><h2>${dayLabel(d)}</h2><span class="num dim">${money(sum(es))}</span></div><div class="card rows">${es.map(e => entryRow(kind, e)).join('')}</div>`).join('')
+    ${[...days].sort((a, b) => b[0].localeCompare(a[0])).map(([d, es]) => `<div class="group"><h2>${dayLabel(d)}</h2><span class="num dim">${money(sum(es))}</span></div><div class="card rows">${es.map(e => entryRow(kind, e)).join('')}${takeRow(d)}</div>`).join('')
       || `<p class="empty">${t(kind === 'income' ? 'noIncome' : 'noExpenses')}</p>`}
     ${kind === 'income' ? fab(['add-voucher', 'voucher'], ['add-income', 'addIncome']) : fab(['shops', 'shops', 'edit'], ['add-expenses', 'addExpense'])}`;
 }
