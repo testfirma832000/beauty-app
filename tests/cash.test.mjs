@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dayTotals, lastEnd, closingSums, isStale, cashDays, cashBook, takings, deposits } from '../js/cash.js';
+import { dayTotals, lastEnd, closingSums, isStale, cashDays, cashBook, takings, deposits, flows } from '../js/cash.js';
 
 const s = { income: [{ date: '2026-12-01', cents: 7800, pay: 'cash' }, { date: '2026-12-01', cents: 5000, pay: 'paypal' }, { date: '2026-12-01', cents: 100 }],
   expenses: [{ date: '2026-12-01', cents: 1250, pay: 'cash' }, { date: '2026-12-02', cents: 900, pay: 'bank' }], closings: [] };
@@ -32,4 +32,13 @@ test('Kassenbuch', () => {
   assert.deepEqual([d.open, d.rows.length, d.end], [10000, 1, 11000]);
   const empty = cashBook(st, { start: '2026-11-01', end: '2026-11-30' });
   assert.deepEqual([empty.open, empty.rows.length, empty.end], [0, 0, 0]);
+});
+
+test('Trinkgeld', () => {
+  const it = [{ de: 'X', cents: 1000 }], d = '2026-12-01', e = (tip, tipTo, pay = 'cash') => ({ id: tip + tipTo, date: d, items: it, cents: pay === 'voucher' ? 0 : 1000, pay, tip, tipTo });
+  const st = { income: [e(200, 'cash'), e(300, 'none'), e(400, 'paypal'), e(500, 'cash', 'voucher')], expenses: [], closings: [] };
+  assert.deepEqual(dayTotals(st, d), { cashIn: 3700, cashOut: 0, ppIn: 400, ppOut: 0, noPay: 0 });
+  assert.equal(cashBook(st, { start: d, end: d }).end, 3700);
+  assert.equal(flows(st.income).filter(x => x.isTip).length, 3);
+  assert.equal(cashDays({ income: [e(500, 'cash', 'voucher')], expenses: [], closings: [] }, { start: d, end: d }).length, 1);
 });

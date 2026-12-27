@@ -29,7 +29,7 @@ export function validate(s) {
     && s.cats.every(c => isObj(c) && typeof c.id === 'string' && typeof c.de === 'string')
     && s.treatments.every(t => isObj(t) && typeof t.id === 'string' && typeof t.de === 'string' && Number.isSafeInteger(t.cents))
     && s.income.every(e => okEntry(e) && Array.isArray(e.items) && e.items.every(i => isObj(i) && Number.isSafeInteger(i.cents))
-      && [e.vou, e.vface].every(v => v == null || (Number.isSafeInteger(v) && v >= 0)))
+      && [e.vou, e.vface, e.tip].every(v => v == null || (Number.isSafeInteger(v) && v >= 0)))
     && s.expenses.every(e => okEntry(e) && (e.receipt == null || (isObj(e.receipt) && typeof e.receipt.id === 'string')))
     && s.closings.every(c => isObj(c) && typeof c.id === 'string' && isDate(String(c.date))
       && ['start', 'cashIn', 'cashOut', 'counted', 'withdrawn', 'ppIn', 'ppOut'].every(k => Number.isSafeInteger(c[k])) && [c.ppCounted, c.deposited].every(v => v == null || Number.isSafeInteger(v)))

@@ -4,7 +4,7 @@ import { uid, esc, parseMoney, parseCustomer, centsToInput, today, addDays, isDa
 import * as store from './store.js';
 import { stamp } from './merge.js';
 import * as cloud from './sync.js';
-import { dayTotals, lastEnd, closingSums, isStale, cashDays, cashBook, takings, deposits, FIELDS } from './cash.js';
+import { dayTotals, lastEnd, closingSums, isStale, cashDays, cashBook, takings, deposits, flows, FIELDS } from './cash.js';
 import { vouchers, voucherId, nextNo, noTaken } from './vouchers.js';
 import { pdf } from './pdf.js';
 import { workbook, zip } from './xlsx.js';
@@ -132,20 +132,22 @@ function periodNav(mode, anchor, act) {
     now ? '' : `<button class="link" data-act="${act}" data-v="0">${t('now_' + mode)}</button>`}</div>${iconBtn(act, 'right', t('next'), 'data-v="1"')}</div>`;
 }
 
+const tipIn = e => e.tip && PAY.includes(e.tipTo) ? e.tip : 0, tipOut = e => e.tip && !PAY.includes(e.tipTo) ? e.tip : 0;
+const tipsOf = (list, f) => list.reduce((n, e) => n + (f(e) || 0), 0);
 const voucherNo = e => e.vgid ? vouchers(state).find(v => v.gid === e.vgid)?.no ?? '' : '';
 function entryRow(kind, e, showDate) {
   const inc = kind === 'income';
   const title = inc ? e.items.map(itemName).join(', ') : (e.vendor || expCat(e.cat));
-  const sub = [showDate && dayLabel(e.date), !inc && e.vendor && expCat(e.cat), payName(e.pay), e.vou && `${t('voucher')}${voucherNo(e) && ` ${t('vNo')} ${voucherNo(e)}`} ${money(e.vou)}`, e.vface > e.vou && `${t('vLeft')} ${money(e.vface - e.vou)}`, inc && e.kid && `${t('customer')} ${e.kid}`, e.note, e.receipt && t('hasReceipt')].filter(Boolean).join(' · ');
-  return `<button class="row" data-act="edit-${kind}" data-id="${esc(e.id)}"><span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="num">${inc ? '' : '−'}${money(e.cents)}</span></button>`;
+  const sub = [showDate && dayLabel(e.date), !inc && e.vendor && expCat(e.cat), payName(e.pay), e.vou && `${t('voucher')}${voucherNo(e) && ` ${t('vNo')} ${voucherNo(e)}`} ${money(e.vou)}`, e.vface > e.vou && `${t('vLeft')} ${money(e.vface - e.vou)}`, e.tip && `${t('tip')} ${money(e.tip)} (${tipIn(e) ? payName(e.tipTo) : t('tipShort')})`, inc && e.kid && `${t('customer')} ${e.kid}`, e.note, e.receipt && t('hasReceipt')].filter(Boolean).join(' · ');
+  return `<button class="row" data-act="edit-${kind}" data-id="${esc(e.id)}"><span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="num">${inc ? '' : '−'}${money(e.cents + (inc ? tipIn(e) : 0))}</span></button>`;
 }
 
 // ---------- Übersicht ----------
 function overview() {
-  const r = range(ui.mode, ui.anchor), inc = inRange(state.income, r), exp = inRange(state.expenses, r);
+  const r = range(ui.mode, ui.anchor), real = inRange(state.income, r), inc = flows(real), exp = inRange(state.expenses, r);
   const a = sum(inc), b = sum(exp);
   const took = sum(takings(state, r)), gave = sum(deposits(state, r)), treat = new Map(), cats = new Map();
-  inc.forEach(e => e.items.forEach(i => { const k = i.voucher ? 'voucher' : i.tid || i.de, x = treat.get(k) ?? { n: 0, c: 0 }; x.n++; x.c += i.cents; x.name = i.voucher ? t('voucher') : treatName(i); treat.set(k, x); }));
+  inc.forEach(e => e.items.forEach(i => { const k = i.isTip ? 'tip' : i.voucher ? 'voucher' : i.tid || i.de, x = treat.get(k) ?? { n: 0, c: 0 }; x.n++; x.c += i.cents; x.name = i.isTip ? t('tip') : i.voucher ? t('voucher') : treatName(i); treat.set(k, x); }));
   exp.forEach(e => cats.set(e.cat, (cats.get(e.cat) ?? 0) + e.cents));
   const list = (title, rows) => rows.length ? `<section class="card"><h2>${title}</h2><div class="rows">${rows.join('')}</div></section>` : '';
   // Bar und PayPal immer zeigen, "Ohne Angabe" nur, wenn es solche Einnahmen gibt
@@ -155,11 +157,11 @@ function overview() {
   ${periodNav(ui.mode, ui.anchor, 'move')}
   <div class="stack over">
     <section class="card sum ${ui.mode === 'day' ? 'wide' : ''}"><h2>${t('profit')}</h2><div class="big num">${money(a - b)}</div><small class="dim">${t('profitHint')}</small>
-      <dl><div><dt class="key k-in">${t('income')}</dt><dd class="num">${money(a)}</dd></div><div><dt class="key k-out">${t('expenses')}</dt><dd class="num">${money(b)}</dd></div></dl>${took || gave ? `<div class="rows" style="margin-top:10px;border-top:1px solid var(--line)">${[[gave, 'puts', 'putHint'], [took, 'takes', 'takeHint']].filter(x => x[0]).map(([c, l, h]) => `<div class="row flat"><span>${t(l)}<small>${t(h)}</small></span><span class="num">${money(c)}</span></div>`).join('')}</div>` : ''}</section>
+      <dl><div><dt class="key k-in">${t('income')}</dt><dd class="num">${money(a)}</dd></div><div><dt class="key k-out">${t('expenses')}</dt><dd class="num">${money(b)}</dd></div></dl>${took || gave || tipsOf(real, e => e.tip) ? `<div class="rows" style="margin-top:10px;border-top:1px solid var(--line)">${[[tipsOf(real, tipIn), 'tipsIn', 'tipsInHint'], [tipsOf(real, tipOut), 'tipsOut', 'tipsOutHint'], [gave, 'puts', 'putHint'], [took, 'takes', 'takeHint']].filter(x => x[0]).map(([c, l, h]) => `<div class="row flat"><span>${t(l)}<small>${t(h)}</small></span><span class="num">${money(c)}</span></div>`).join('')}</div>` : ''}</section>
     ${ui.mode === 'day' ? closingCard(ui.anchor) : chart()}
-    ${list(t('byPay'), pays.map(([k, es]) => `<div class="row flat"><span>${k ? t(k) : t('noPay')}<small>${es.length} ×</small></span><span class="num">${money(sum(es))}</span></div>`))}
+    ${list(t('byPay'), pays.map(([k, es]) => `<div class="row flat"><span>${k ? t(k) : t('noPay')}<small>${es.filter(e => !e.isTip).length} ×</small></span><span class="num">${money(sum(es))}</span></div>`))}
     ${used.length ? list(t('vUsed'), [`<div class="row flat"><span>${used.length} ×<small>${t('vNote')}</small></span><span class="num">${money(usedSum)}</span></div>`]) : ''}
-    ${ui.mode === 'day' ? list(t('income'), inc.map(e => entryRow('income', e))) + list(t('expenses'), exp.map(e => entryRow('expenses', e)))
+    ${ui.mode === 'day' ? list(t('income'), real.map(e => entryRow('income', e))) + list(t('expenses'), exp.map(e => entryRow('expenses', e)))
       : list(t('topTreatments'), [...treat.values()].sort((x, y) => y.c - x.c).map(x => `<div class="row flat"><span>${esc(x.name)}<small>${x.n} ×</small></span><span class="num">${money(x.c)}</span></div>`))
       + list(t('byCat'), [...cats].sort((x, y) => y[1] - x[1]).map(([k, c]) => `<div class="row flat"><span>${esc(expCat(k))}</span><span class="num">${money(c)}</span></div>`))}
     ${ui.mode === 'day' ? '' : `<section class="card"><h2>${t(ui.mode === 'year' ? 'book' : 'closings')}</h2>${ui.mode === 'year' ? `<p class="small dim">${t('bookHint')}</p>` : `<div class="rows">${cashDays(state, r).filter(d => d.date <= today()).map(closingRow).join('')}</div>`}${bookBtn(ui.mode, ui.anchor)}</section>`}
@@ -245,13 +247,13 @@ function periodPicker() {
   return `<div class="two">${field(t('chooseMonth'), `<select class="inp" id="xMonth">${months.map(v => `<option value="${v}" ${v === m ? 'selected' : ''}>${fmt(`2026-${v}-01`, { month: 'long' })}</option>`).join('')}</select>`)}${year}</div>`;
 }
 function xport() {
-  const r = xrange(), inc = inRange(state.income, r), exp = inRange(state.expenses, r), clo = inRange(state.closings, r), a = sum(inc), b = sum(exp);
+  const r = xrange(), inc = inRange(state.income, r), exp = inRange(state.expenses, r), clo = inRange(state.closings, r), a = sum(flows(inc)), b = sum(exp);
   const row = (l, v, small) => `<div class="row flat"><span>${l}${small ? `<small>${small}</small>` : ''}</span><span class="num">${v}</span></div>`;
   return `<div class="stack">
     <div class="seg" role="group" aria-label="${t('period')}">${['day', 'week', 'month', 'year', 'all'].map(m => `<button type="button" data-act="xmode" data-v="${m}" aria-pressed="${ui.x.mode === m}">${t(m === 'all' ? 'everything' : m)}</button>`).join('')}</div>
     ${periodPicker()}
     <section class="card"><h2>${t('xAll')}</h2><p class="small dim">${t('exportHint')}</p><div class="rows">
-      ${row(t('income'), money(a), `${inc.length} ×`)}${row(t('expenses'), money(b), `${exp.length} ×`)}${row(t('profit'), money(a - b))}${row(t('x_paidV'), money(vouSum(inc)), t('x_paidVs'))}${row(t('puts'), money(sum(deposits(state, r))), t('putHint'))}${row(t('takes'), money(sum(takings(state, r))), t('takeHint'))}${row(t('closings'), clo.length)}</div>
+      ${row(t('income'), money(a), `${inc.length} ×`)}${row(t('expenses'), money(b), `${exp.length} ×`)}${row(t('profit'), money(a - b))}${row(t('tipsIn'), money(tipsOf(inc, tipIn)), t('tipsInHint'))}${tipsOf(inc, tipOut) ? row(t('tipsOut'), money(tipsOf(inc, tipOut)), t('tipsOutHint')) : ''}${row(t('x_paidV'), money(vouSum(inc)), t('x_paidVs'))}${row(t('puts'), money(sum(deposits(state, r))), t('putHint'))}${row(t('takes'), money(sum(takings(state, r))), t('takeHint'))}${row(t('closings'), clo.length)}</div>
       ${inc.length + exp.length + clo.length ? '' : `<p class="dim">${t('xNone')}</p>`}
       <div class="stack" style="margin-top:12px"><button class="btn primary" type="button" data-act="xgo" data-v="xlsx">${t('xlsx')}</button><button class="btn primary" type="button" data-act="xgo" data-v="pdf">${t('pdf')}</button><button class="btn" type="button" data-act="xgo" data-v="zip">${t('zip')}</button></div></section>
     <section class="card"><h2>${t('book')}</h2><p class="small dim">${t('bookHint')}</p><div class="rows">${row(t('bookEnd'), money(cashBook(state, r).end))}</div>
@@ -267,11 +269,12 @@ const incomeText = e => e.items.map(itemName).join(', ');
 const expText = e => e.vendor || expCat(e.cat);
 // "Wertgutschein Nr. 3 + Bar": auf einen Blick sehen, womit bezahlt wurde
 const payText = e => !e.vou ? payName(e.pay) : `${t('voucher')}${voucherNo(e) ? ` ${t('vNo')} ${voucherNo(e)}` : ''}${e.pay === 'voucher' ? '' : ` + ${payName(e.pay)}`}`;
-const incomeTag = e => e.vou ? TAG(t('x_redeem'), 'vou') : e.items.every(i => i.voucher) ? TAG(t('x_sold'), 'vou') : TAG(t('inCol'), 'in');
+const incomeTag = e => e.isTip ? TAG(t('tip'), 'in') : e.vou ? TAG(t('x_redeem'), 'vou') : e.items.every(i => i.voucher) ? TAG(t('x_sold'), 'vou') : TAG(t('inCol'), 'in');
 const TAGS = { income: x => incomeTag(x.entry), expense: () => TAG(t('outCol'), 'out'), put: () => TAG(t('x_put'), 'cash'), take: () => TAG(t('k_take'), 'cash') };
 
 // Blatt 1: das Wichtigste auf einen Blick
-function summarySheet(r, inc, exp, title) {
+function summarySheet(r, real, exp, title) {
+  const inc = flows(real);
   const W = [34, 16, 16, 16, 16], used = inc.filter(e => e.vou), sold = inc.flatMap(e => e.items.filter(i => i.voucher)), takes = takings(state, r), puts = deposits(state, r), open = vouchers(state).filter(v => v.left > 0);
   const ways = [...PAY, 'bank', ''].filter(k => k !== '' || [...inc, ...exp].some(e => !e.pay)), of = (list, k) => M(sum(list.filter(e => k ? e.pay === k : !e.pay)));
   const line = (label, list) => [label, ...ways.map(k => of(list, k)), M(sum(list))];
@@ -282,11 +285,13 @@ function summarySheet(r, inc, exp, title) {
       [TAG(t('x_paidV'), 'vou'), used.length, M(vouSum(used)), t('x_paidVh')],
       [TAG(t('x_soldV'), 'vou'), sold.length, M(sum(sold)), t('x_soldVh')],
       [TAG(t('x_openV'), 'vou'), open.length, M(leftOf(open)), t('x_openVh')],
+      [TAG(t('tipsIn'), 'in'), real.filter(tipIn).length, M(tipsOf(real, tipIn)), t('tipsInHint')],
+      [TAG(t('tipsOut'), 'cash'), real.filter(tipOut).length, M(tipsOf(real, tipOut)), t('tipsOutHint')],
       [TAG(t('puts'), 'cash'), puts.length, M(sum(puts)), t('putHint')],
       [TAG(t('takes'), 'cash'), takes.length, M(sum(takes)), t('takeHint')],
       [TAG(t('bookEnd'), 'cash'), '', M(cashBook(state, r).end), ''],
     ] },
-    { title: t('x_byTreat'), widths: [60, 10, 16], head: [t('name'), t('x_count'), t('x_value')], rows: group(inc.flatMap(e => e.items.map(i => [i.voucher ? t('x_soldV') : treatName(i), i.cents]))) },
+    { title: t('x_byTreat'), widths: [60, 10, 16], head: [t('name'), t('x_count'), t('x_value')], rows: group(real.flatMap(e => e.items.map(i => [i.voucher ? t('x_soldV') : treatName(i), i.cents]))) },
     { title: t('byCat'), widths: [60, 10, 16], head: [t('category'), t('x_count'), t('amount')], rows: group(exp.map(e => [expCat(e.cat), e.cents])) },
   ] };
 }
@@ -300,19 +305,19 @@ function buildExport(r, title) {
     for (let i = 2; names.has(name); i++) name = `${base}_${i}.${ext}`;
     names.add(name); files.set(e.id, name);
   });
-  const moves = [...inc.map(e => ({ date: e.date, kind: 'income', entry: e })), ...exp.map(e => ({ date: e.date, kind: 'expense', entry: e })), ...puts.map(e => ({ date: e.date, kind: 'put', entry: e })), ...takes.map(e => ({ date: e.date, kind: 'take', entry: e }))].sort(byDate);
+  const moves = [...flows(inc).map(e => ({ date: e.date, kind: 'income', entry: e })), ...exp.map(e => ({ date: e.date, kind: 'expense', entry: e })), ...puts.map(e => ({ date: e.date, kind: 'put', entry: e })), ...takes.map(e => ({ date: e.date, kind: 'take', entry: e }))].sort(byDate);
   const sheets = [
     summarySheet(r, inc, exp, title),
     // Alles einzeln und zeitlich sortiert
     { name: t('bookings'), widths: [12, 20, 46, 11, 26, 14, 14, 20, 20, 30], head: [t('date'), t('kind'), t('text'), t('customer'), t('pay'), t('inCol'), t('outCol'), t('x_paidV'), t('x_putTake'), t('note')],
       rows: moves.map(x => { const e = x.entry, k = x.kind, inn = k === 'income', out = k === 'expense';
         return [D(x.date), TAGS[k](x), inn ? incomeText(e) : out ? expText(e) : t(k), inn ? e.kid ?? '' : '', inn ? payText(e) : out ? payName(e.pay) : t('cash'), inn ? M(e.cents) : '', out ? M(e.cents) : '', inn && e.vou ? M(e.vou) : '', k === 'put' ? M(e.cents) : k === 'take' ? M(-e.cents) : '', e.note]; }),
-      total: [t('total'), '', '', '', '', M(sum(inc)), M(sum(exp)), M(vouSum(inc)), M(sum(puts) - sum(takes))] },
+      total: [t('total'), '', '', '', '', M(sum(flows(inc))), M(sum(exp)), M(vouSum(inc)), M(sum(puts) - sum(takes))] },
     // Jede Behandlung mit Preis. Zahlung in der ersten Zeile: Preis - Gutschein = erhalten
-    { name: t('income'), widths: [12, 46, 26, 11, 26, 14, 20, 14, 30], head: [t('date'), t('x_treatV'), t('topic'), t('customer'), t('pay'), t('price'), t('x_paidV'), t('x_got'), t('note')],
+    { name: t('income'), widths: [12, 46, 26, 11, 26, 14, 20, 14, 14, 18, 30], head: [t('date'), t('x_treatV'), t('topic'), t('customer'), t('pay'), t('price'), t('x_paidV'), t('x_got'), t('tip'), t('tipIn'), t('note')],
       rows: inc.flatMap(e => e.items.map((i, n) => { const x = i.tid && byId('treatments', i.tid), c = x && catOf(x.cat);
-        return [D(e.date), itemName(i), i.voucher ? TAG(t('x_sold'), 'vou') : c ? tr(c) : '', e.kid ?? '', e.vou ? TAG(payText(e), 'vou') : payText(e), M(i.cents), !n && e.vou ? M(e.vou) : '', n ? '' : M(e.cents), n ? '' : e.note]; })),
-      total: [t('total'), '', '', '', '', M(inc.reduce((n, e) => n + sum(e.items), 0)), M(vouSum(inc)), M(sum(inc))] },
+        return [D(e.date), itemName(i), i.voucher ? TAG(t('x_sold'), 'vou') : c ? tr(c) : '', e.kid ?? '', e.vou ? TAG(payText(e), 'vou') : payText(e), M(i.cents), !n && e.vou ? M(e.vou) : '', n ? '' : M(e.cents), !n && e.tip ? M(e.tip) : '', !n && e.tip ? TAG(t('tip_' + (tipIn(e) ? e.tipTo : 'none')), tipIn(e) ? 'in' : 'cash') : '', n ? '' : e.note]; })),
+      total: [t('total'), '', '', '', '', M(inc.reduce((n, e) => n + sum(e.items), 0)), M(vouSum(inc)), M(sum(inc)), M(tipsOf(inc, e => e.tip))] },
     { name: t('expenses'), widths: [12, 34, 26, 16, 14, 16, 46, 30], head: [t('date'), t('vendor'), t('category'), t('payE'), t('amount'), t('take'), t('receiptFile'), t('note')],
       rows: moves.filter(x => x.kind === 'expense' || x.kind === 'take').map(({ kind, entry: e }) => kind === 'take' ? [D(e.date), t('take'), TAG(t('k_take'), 'cash'), t('cash'), '', M(e.cents), '', e.note]
         : [D(e.date), expText(e), expCat(e.cat), payName(e.pay), M(e.cents), '', files.get(e.id) ?? '', e.note]), total: [t('total'), '', '', '', M(sum(exp)), M(sum(takes))] },
@@ -335,7 +340,7 @@ function bookSheets(r) {
   const eur = new Intl.NumberFormat(locale(), { style: 'currency', currency: 'EUR' });
   const text = x => x.kind === 'income' ? incomeText(x.entry) + (x.entry.vou ? ` (${t('x_restV')} ${eur.format(x.entry.vou / 100)})` : '') : x.kind === 'expense' ? expText(x.entry) : x.kind === 'put' || x.kind === 'take' ? t(x.kind) : t('k_' + x.kind);
   const line = x => [D(x.date), (TAGS[x.kind] ?? (() => TAG(t('x_check'), 'cash')))(x), text(x), x.entry?.kid ?? '', pos(x.cents), neg(x.cents), M(x.balance), x.entry?.note ?? ''];
-  const pp = [...inRange(state.income, r).filter(e => e.pay === 'paypal' && e.cents).map(e => ({ date: e.date, kind: 'income', cents: e.cents, entry: e })),
+  const pp = [...flows(inRange(state.income, r)).filter(e => e.pay === 'paypal' && e.cents).map(e => ({ date: e.date, kind: 'income', cents: e.cents, entry: e })),
     ...inRange(state.expenses, r).filter(e => e.pay === 'paypal' && e.cents).map(e => ({ date: e.date, kind: 'expense', cents: -e.cents, entry: e }))].sort(byDate);
   let run = 0; pp.forEach(x => { x.balance = run += x.cents; });
   const widths = [12, 20, 50, 11, 14, 14, 14, 30], head = last => [t('date'), t('kind'), t('text'), t('customer'), t('x_in'), t('x_out'), t(last), t('note')];
@@ -399,7 +404,7 @@ function dueBanner() {
 }
 
 function bucketData() {
-  return buckets(ui.mode, ui.anchor).map(b => ({ ...b, a: sum(inRange(state.income, b)), b: sum(inRange(state.expenses, b)),
+  return buckets(ui.mode, ui.anchor).map(b => ({ ...b, a: sum(flows(inRange(state.income, b))), b: sum(inRange(state.expenses, b)),
     short: ui.mode === 'week' ? fmt(b.start, { weekday: 'short' }) : ui.mode === 'year' ? fmt(b.start, { month: 'narrow' })
       : `${+b.start.slice(8)}.${b.start === b.end ? '' : `–${+b.end.slice(8)}.`}`,
     long: ui.mode === 'week' ? fmt(b.start, { weekday: 'long', day: 'numeric', month: 'short' }) : ui.mode === 'year' ? fmt(b.start, { month: 'long' })
@@ -445,13 +450,14 @@ function ledger(kind) {
   const list = inRange(state[kind], range('month', ui.month)).sort((a, b) => b.date.localeCompare(a.date));
   const days = new Map();
   list.forEach(e => days.set(e.date, [...(days.get(e.date) ?? []), e]));
+  const tot = l => sum(kind === 'income' ? flows(l) : l);
   const out = kind === 'expenses', takes = (out ? takings : deposits)(state, range('month', ui.month));
   takes.forEach(x => { if (!days.has(x.date)) days.set(x.date, []); });
   const takeRow = d => takes.filter(x => x.date === d).map(x => `<button class="row" data-act="closing" data-v="${d}"><span>${t(out ? 'take' : 'put')}<small>${t(out ? 'takeHint' : 'putHint')}</small></span><span class="num dim">${out ? '−' : '+'}${money(x.cents)}</span></button>`).join('');
   return `${periodNav('month', ui.month, 'month')}
-    <section class="card sum"><h2>${t('total')}</h2><div class="big num">${money(sum(list))}</div>${takes.length ? `<small class="dim">${t(out ? 'takes' : 'puts')}: ${money(sum(takes))} (${t(out ? 'takeHint' : 'putHint')})</small>` : ''}</section>
+    <section class="card sum"><h2>${t('total')}</h2><div class="big num">${money(tot(list))}</div>${takes.length ? `<small class="dim">${t(out ? 'takes' : 'puts')}: ${money(sum(takes))} (${t(out ? 'takeHint' : 'putHint')})</small>` : ''}</section>
     ${kind === 'income' ? voucherCard() : ''}
-    ${[...days].sort((a, b) => b[0].localeCompare(a[0])).map(([d, es]) => `<div class="group"><h2>${dayLabel(d)}</h2><span class="num dim">${money(sum(es))}</span></div><div class="card rows">${es.map(e => entryRow(kind, e)).join('')}${takeRow(d)}</div>`).join('')
+    ${[...days].sort((a, b) => b[0].localeCompare(a[0])).map(([d, es]) => `<div class="group"><h2>${dayLabel(d)}</h2><span class="num dim">${money(tot(es))}</span></div><div class="card rows">${es.map(e => entryRow(kind, e)).join('')}${takeRow(d)}</div>`).join('')
       || `<p class="empty">${t(kind === 'income' ? 'noIncome' : 'noExpenses')}</p>`}
     ${kind === 'income' ? fab(['add-voucher', 'voucher'], ['add-income', 'addIncome']) : fab(['shops', 'shops', 'edit'], ['add-expenses', 'addExpense'])}`;
 }
@@ -503,14 +509,19 @@ function defaultDate() {
 // Gespeichert wird in cents nur das wirklich erhaltene Geld, in vou der eingelöste Gutscheinwert.
 // So zählen Kasse und Einnahmen den Gutschein nur einmal, nämlich beim Verkauf.
 function incomeForm(e) {
-  draft = { kind: 'income', id: e?.id, pay: e?.vou ? 'voucher' : e?.pay ?? '', rest: e?.vou && PAY.includes(e.pay) ? e.pay : '', face: e?.vou ? centsToInput(e.vface ?? e.vou, lang) : null, gid: e?.vgid ?? (e?.vou ? 'x' : ''),
+  draft = { kind: 'income', id: e?.id, pay: e?.vou ? 'voucher' : e?.pay ?? '', tipTo: e?.tip ? (PAY.includes(e.tipTo) ? e.tipTo : 'none') : '', rest: e?.vou && PAY.includes(e.pay) ? e.pay : '', face: e?.vou ? centsToInput(e.vface ?? e.vou, lang) : null, gid: e?.vgid ?? (e?.vou ? 'x' : ''),
     what: e?.items.length && e.items.every(i => i.voucher) ? 'voucher' : 'treatment', items: e ? structuredClone(e.items).map((i, n) => ({ ...i, ...(i.voucher && { gid: voucherId(e, i, n), no: String(i.no ?? '') }), txt: centsToInput(i.cents, lang) })) : [], q: '', cat: '' };
   openSheet(t(e ? 'editIncome' : 'newIncome'), `${dateField(e?.date ?? defaultDate())}<div id="what"></div><div id="picked"></div>${errBox}
     <div id="pay"></div><div id="vou" class="stack"></div>
+    ${field(`${t('tip')} (€, ${t('optional')})`, input('fTip', e?.tip ? centsToInput(e.tip, lang) : '', 'inputmode="decimal" autocomplete="off"'))}<div id="tipTo"></div>
     ${field(`${t('customer')} 1–9999 (${t('optional')})`, input('fKid', e?.kid ?? '', 'inputmode="numeric" maxlength="4" autocomplete="off"'))}
     ${field(`${t('note')} (${t('optional')})`, input('fNote', e?.note ?? '', 'maxlength="200"'))}
     <div><h2>${t('pick')}</h2><input class="inp" type="search" id="pq" placeholder="${t('search')}" aria-label="${t('search')}"><div id="pcats"></div><div id="plist"></div></div>`, { del: !!e });
-  drawWhat(); drawPay(); drawPicked(); drawPicker();
+  drawWhat(); drawTip(); drawPay(); drawPicked(); drawPicker();
+}
+// Auswahl nur zeigen, wenn Trinkgeld eingetragen ist. Sie ist Pflicht, damit nichts versehentlich mitzählt
+function drawTip() {
+  $('#tipTo').innerHTML = parseMoney($('#fTip').value) ? segRow(t('tipTo'), 'tipto', ['cash', 'paypal', 'none'].map(k => [k, t('tip_' + k)]), draft.tipTo) + (draft.tipTo ? `<p class="small dim" style="margin-top:6px">${t({ cash: 'tipYes', paypal: 'tipPp', none: 'tipNo' }[draft.tipTo])}</p>` : '') : '';
 }
 const drawWhat = () => { $('#what').innerHTML = segRow(t('what'), 'what', [['treatment', t('treatment')], ['voucher', t('voucher')]], draft.what); };
 const pickedTotal = () => draft.items.reduce((a, i) => a + (parseMoney(i.txt) ?? 0), 0);
@@ -779,7 +790,10 @@ async function saveSheet(btn) {
     const kid = parseCustomer($('#fKid').value);
     if (!PAY_IN.includes(d.pay)) return fail(t('errPay'));
     if (kid === undefined) return fail(t('errCustomer'), $('#fKid'));
-    Object.assign(entry, { pay: d.pay, kid });
+    const tipTxt = $('#fTip').value.trim(), tip = tipTxt ? parseMoney(tipTxt) : 0;
+    if (tip == null) return fail(t('errAmount'), $('#fTip'));
+    if (tip && !d.tipTo) return fail(t('errTip'), $('#tipTo button'));
+    Object.assign(entry, { pay: d.pay, kid, ...(tip && { tip, tipTo: d.tipTo }) });
     entry.items = d.items.map(({ tid, de, en, txt, voucher, of, gid, no }) => ({ tid, de, en, cents: parseMoney(txt), ...(voucher && { voucher, gid, no: no.trim() }), ...(of && { of }) }));
     for (const [n, i] of entry.items.entries()) if (i.voucher) {
       i.no ||= nextNo(state, entry.items.map(x => x.no));
@@ -899,6 +913,7 @@ const actions = {
     if (v === 'voucher') addVoucherRow(); else draft.items = draft.items.filter(i => !i.voucher || i.txt.trim());
     drawWhat(); drawPicked(); $(`#what [data-v="${v}"]`).focus();
   },
+  tipto: v => { draft.tipTo = v; $('#err').textContent = ''; drawTip(); $(`#tipTo [data-v="${v}"]`).focus(); },
   rest: v => { draft.rest = v; $('#err').textContent = ''; drawVoucher(); $(`#vou [data-v="${v}"]`).focus(); },
   amount: v => { $('#fAmount').value = centsToInput(+v, lang); draft.touched.add('fAmount'); },
   'add-income': () => incomeForm(), 'add-voucher': () => { incomeForm(); actions.what('voucher'); }, 'add-expenses': () => expenseForm(), 'add-treatment': v => treatmentForm(null, v), 'add-topic': () => topicForm(), 'edit-topic': (_, id) => topicForm(catOf(id)),
@@ -938,6 +953,7 @@ document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'q') { ui.q = el.value; $('#tlist').innerHTML = treatmentList(ui.q, ui.cat, 'edit-treatment'); }
   if (el.id === 'pq') { draft.q = el.value; $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
+  if (el.id === 'fTip') drawTip();
   if (el.dataset.no) draft.items[+el.dataset.no].no = el.value;
   if (el.id === 'vSel') { draft.gid = el.value; draft.face = null; drawVoucher(); }
   if (el.id === 'vFace') { draft.face = el.value.trim() ? el.value : null; drawVoucher(); }
