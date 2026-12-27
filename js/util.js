@@ -87,4 +87,7 @@ export function matchShop(shops, text) {
 }
 
 export const inRange = (list, r) => list.filter(x => x.date >= r.start && x.date <= r.end);
+// Wertgutschein mit Wert `face` auf eine Summe anrechnen: eingelöst, noch zu zahlen, Restguthaben
+export const splitVoucher = (total, face) => { const used = Math.min(total, face); return { used, rest: total - used, left: face - used }; };
+
 export const sum = list => list.reduce((a, x) => a + x.cents, 0);

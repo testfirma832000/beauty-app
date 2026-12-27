@@ -1,7 +1,7 @@
 // Ausführen mit: node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseMoney, parseCustomer, range, shift, buckets, isoWeek, matchShop } from '../js/util.js';
+import { parseMoney, parseCustomer, range, shift, buckets, isoWeek, matchShop, splitVoucher } from '../js/util.js';
 import { parseReceipt } from '../js/receipt.js';
 import { seedTreatments, SEED_CATEGORIES } from '../js/data.js';
 
@@ -18,6 +18,12 @@ test('Vorlage zum Geschäft', () => {
   const s = ['dm', 'Lidl', 'Lidl Plus'].map(name => ({ name })), m = x => matchShop(s, x)?.name ?? null;
   assert.equal(m('dm-drogerie markt'), 'dm'); assert.equal(m('LIDL Vertriebs GmbH'), 'Lidl'); assert.equal(m('Lidl Plus'), 'Lidl Plus');
   assert.equal(m('Admiral'), null); assert.equal(m(null), null);
+});
+
+test('Wertgutschein anrechnen', () => {
+  assert.deepEqual(splitVoucher(7800, 7800), { used: 7800, rest: 0, left: 0 });
+  assert.deepEqual(splitVoucher(7800, 5000), { used: 5000, rest: 2800, left: 0 });
+  assert.deepEqual(splitVoucher(7800, 10000), { used: 7800, rest: 0, left: 2200 });
 });
 
 test('Zeiträume', () => {

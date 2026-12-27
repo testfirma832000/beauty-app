@@ -28,7 +28,7 @@ export const isStale = (state, c) => { const n = dayTotals(state, c.date); retur
 
 // Tage mit Bewegungen oder Abschluss im Zeitraum, neueste zuerst
 export function cashDays(state, r) {
-  const days = new Set([...state.income, ...state.expenses.filter(e => e.pay !== 'bank'), ...state.closings]
+  const days = new Set([...state.income.filter(e => e.pay !== 'voucher'), ...state.expenses.filter(e => e.pay !== 'bank'), ...state.closings]
     .map(x => x.date).filter(d => d >= r.start && d <= r.end));
   return [...days].sort().reverse().map(date => ({ date, closing: state.closings.find(c => c.date === date) }));
 }

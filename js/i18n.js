@@ -1,5 +1,5 @@
 // [Deutsch, English]
-const T = {
+export const T = {
   overview: ['Übersicht', 'Overview'], income: ['Einnahmen', 'Income'], expenses: ['Ausgaben', 'Expenses'], treatments: ['Behandlungen', 'Treatments'],
   day: ['Tag', 'Day'], week: ['Woche', 'Week'], month: ['Monat', 'Month'], year: ['Jahr', 'Year'],
   now_day: ['Heute', 'Today'], now_week: ['Diese Woche', 'This week'], now_month: ['Dieser Monat', 'This month'], now_year: ['Dieses Jahr', 'This year'],
@@ -38,6 +38,11 @@ const T = {
   receiptFile: ['Belegdatei', 'Receipt file'], sums: ['Summen', 'Totals'],
   shops: ['Vorlagen', 'Templates'], shopsHint: ['Tippe bei einer Ausgabe auf eine Vorlage, dann werden Geschäft und Kategorie ausgefüllt.', 'Tap a template when adding an expense to fill in shop and category.'],
   newShop: ['Neue Vorlage', 'New template'], editShop: ['Vorlage bearbeiten', 'Edit template'], shopName: ['Geschäft', 'Shop'], shopSave: ['Als Vorlage speichern', 'Save as template'], errShop: ['Diese Vorlage gibt es schon.', 'This template already exists.'], noShops: ['Noch keine Vorlagen.', 'No templates yet.'], none: ['Offen', 'None'],
+  voucher: ['Wertgutschein', 'Gift voucher'], what: ['Was trägst du ein?', 'What are you adding?'], treatment: ['Behandlung', 'Treatment'],
+  vHint: ['Wert eintippen oder unten eine Behandlung auswählen, dann wird ihr Preis übernommen.', 'Type a value or choose a treatment below to use its price.'],
+  vFace: ['Wert des Gutscheins', 'Voucher value'], vRest: ['Rest bezahlt mit', 'Remainder paid with'], vOpen: ['Noch zu bezahlen', 'Still to pay'], vLeft: ['Restguthaben auf dem Gutschein', 'Remaining on voucher'],
+  vUsed: ['Mit Wertgutschein eingelöst', 'Redeemed with vouchers'], vNote: ['Zählt nicht noch einmal als Einnahme, weil der Gutschein schon beim Verkauf bezahlt wurde.', 'Not counted as income again, because the voucher was already paid for when sold.'],
+  errVoucherPay: ['Ein Wertgutschein kann nicht mit einem Wertgutschein bezahlt werden.', 'A voucher cannot be paid for with a voucher.'], errRest: ['Bitte wählen, womit der Rest bezahlt wurde.', 'Please choose how the remainder was paid.'],
   errPay: ['Bitte die Zahlungsart auswählen.', 'Please choose a payment method.'], errCustomer: ['Die Kunden-ID muss eine Zahl von 1 bis 9999 sein.', 'The customer ID must be a number from 1 to 9999.'],
   vendor: ['Wofür / Geschäft', 'What for / shop'], receipt: ['Beleg', 'Receipt'], takePhoto: ['Foto aufnehmen', 'Take photo'], chooseFile: ['Bild oder PDF', 'Image or PDF'],
   receiptHint: ['Betrag, Datum und Geschäft werden aus dem Beleg vorausgefüllt.', 'Amount, date and shop are filled in from the receipt.'],
@@ -45,7 +50,7 @@ const T = {
   readUnsure: ['Endbetrag nicht eindeutig. Bitte prüfen.', 'The total is not clear. Please check.'], readNone: ['Kein Betrag erkannt. Bitte selbst eintragen.', 'No amount found. Please enter it yourself.'],
   readFail: ['Beleg konnte nicht gelesen werden. Er wird trotzdem gespeichert.', 'The receipt could not be read. It will still be saved.'], badFile: ['Diese Datei kann nicht geöffnet werden. Nimm bitte ein Bild oder PDF.', 'This file cannot be opened. Please use an image or PDF.'],
   otherAmounts: ['Andere Beträge auf dem Beleg', 'Other amounts on the receipt'], hasReceipt: ['mit Beleg', 'with receipt'], receiptGone: ['Der Beleg ist auf diesem Gerät nicht vorhanden.', 'The receipt is not on this device.'], download: ['Herunterladen', 'Download'],
-  errAmount: ['Bitte einen gültigen Betrag eintragen, zum Beispiel 32,50.', 'Please enter a valid amount, for example 32.50.'], errDate: ['Bitte ein Datum wählen.', 'Please choose a date.'], errName: ['Bitte einen Namen eintragen.', 'Please enter a name.'], errPick: ['Bitte mindestens eine Behandlung auswählen.', 'Please choose at least one treatment.'],
+  errAmount: ['Bitte einen gültigen Betrag eintragen, zum Beispiel 32,50.', 'Please enter a valid amount, for example 32.50.'], errDate: ['Bitte ein Datum wählen.', 'Please choose a date.'], errName: ['Bitte einen Namen eintragen.', 'Please enter a name.'], errPick: ['Bitte eine Behandlung oder einen Wertgutschein eintragen.', 'Please add a treatment or a voucher.'],
   errStore: ['Speichern fehlgeschlagen. Der Speicher auf dem Gerät ist voll oder gesperrt.', 'Saving failed. Storage on this device is full or blocked.'],
   broken: ['Gespeicherte Daten waren beschädigt und wurden beiseitegelegt. Stelle bitte eine Sicherung wieder her.', 'Stored data was damaged and has been set aside. Please restore a backup.'],
   noIncome: ['Noch keine Einnahmen in diesem Monat.', 'No income this month yet.'], noExpenses: ['Noch keine Ausgaben in diesem Monat.', 'No expenses this month yet.'], noEntries: ['Keine Einträge in diesem Zeitraum.', 'No entries in this period.'],
