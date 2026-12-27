@@ -1,0 +1,66 @@
+// Speicher auf dem Gerät: Einträge in localStorage, Belege (Bilder/PDF) in IndexedDB.
+import { SEED_CATEGORIES, seedTreatments } from './data.js';
+import { isDate } from './util.js';
+
+export const KEY = 'beautybook-state';
+export const PREFS = 'beautybook-prefs';
+
+const fresh = () => ({
+  v: 1,
+  profile: { name: '', company: '', street: '', city: '', photo: '' },
+  cats: structuredClone(SEED_CATEGORIES),
+  treatments: seedTreatments(),
+  income: [],
+  expenses: [],
+});
+
+const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
+const okEntry = x => isObj(x) && typeof x.id === 'string' && isDate(String(x.date)) && Number.isSafeInteger(x.cents);
+
+// Prüft Daten aus Speicher oder Sicherung. Wirft, statt still etwas wegzulassen.
+export function validate(s) {
+  const ok = isObj(s) && s.v === 1 && isObj(s.profile)
+    && ['cats', 'treatments', 'income', 'expenses'].every(k => Array.isArray(s[k]))
+    && s.cats.every(c => isObj(c) && typeof c.id === 'string' && typeof c.de === 'string')
+    && s.treatments.every(t => isObj(t) && typeof t.id === 'string' && typeof t.de === 'string' && Number.isSafeInteger(t.cents))
+    && s.income.every(e => okEntry(e) && Array.isArray(e.items) && e.items.every(i => isObj(i) && Number.isSafeInteger(i.cents)))
+    && s.expenses.every(okEntry);
+  if (!ok) throw new Error('invalid');
+  return s;
+}
+
+export function load() {
+  const raw = localStorage.getItem(KEY);
+  if (!raw) return { state: fresh(), healthy: true };
+  try { return { state: validate(JSON.parse(raw)), healthy: true }; }
+  catch {
+    // Beschädigte Daten nicht überschreiben, sondern beiseitelegen
+    localStorage.setItem(KEY + '-defekt-' + Date.now(), raw);
+    return { state: fresh(), healthy: false };
+  }
+}
+
+export const save = state => localStorage.setItem(KEY, JSON.stringify(state));
+
+let dbp;
+const db = () => dbp ??= new Promise((ok, no) => {
+  const r = indexedDB.open('beautybook', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('receipts', { keyPath: 'id' });
+  r.onsuccess = () => ok(r.result);
+  r.onerror = () => { dbp = null; no(r.error); };
+});
+
+async function tx(mode, fn) {
+  const d = await db();
+  return new Promise((ok, no) => {
+    const t = d.transaction('receipts', mode), req = fn(t.objectStore('receipts'));
+    t.oncomplete = () => ok(req?.result);
+    t.onerror = t.onabort = () => no(t.error);
+  });
+}
+
+// Beleg: { id, type, name, buf }
+export const putReceipts = list => tx('readwrite', s => { list.forEach(r => s.put(r)); });
+export const getReceipt = id => tx('readonly', s => s.get(id));
+export const receiptIds = () => tx('readonly', s => s.getAllKeys());
+export const dropReceipts = ids => tx('readwrite', s => { ids.forEach(id => s.delete(id)); });

@@ -1,0 +1,42 @@
+// [Deutsch, English]
+const T = {
+  overview: ['Übersicht', 'Overview'], income: ['Einnahmen', 'Income'], expenses: ['Ausgaben', 'Expenses'], treatments: ['Behandlungen', 'Treatments'],
+  day: ['Tag', 'Day'], week: ['Woche', 'Week'], month: ['Monat', 'Month'], year: ['Jahr', 'Year'],
+  now_day: ['Heute', 'Today'], now_week: ['Diese Woche', 'This week'], now_month: ['Dieser Monat', 'This month'], now_year: ['Dieses Jahr', 'This year'],
+  prev: ['Zurück', 'Previous'], next: ['Weiter', 'Next'], today: ['Heute', 'Today'], yesterday: ['Gestern', 'Yesterday'],
+  profit: ['Gewinn', 'Profit'], profitHint: ['Einnahmen minus Ausgaben, vor Steuern', 'Income minus expenses, before tax'],
+  addIncome: ['Einnahme', 'Income'], addExpense: ['Ausgabe', 'Expense'], addTreatment: ['Behandlung', 'Treatment'],
+  newIncome: ['Neue Einnahme', 'New income'], editIncome: ['Einnahme bearbeiten', 'Edit income'],
+  newExpense: ['Neue Ausgabe', 'New expense'], editExpense: ['Ausgabe bearbeiten', 'Edit expense'],
+  newTreatment: ['Neue Behandlung', 'New treatment'], editTreatment: ['Behandlung bearbeiten', 'Edit treatment'],
+  date: ['Datum', 'Date'], amount: ['Betrag', 'Amount'], price: ['Preis', 'Price'], total: ['Summe', 'Total'], note: ['Notiz', 'Note'], optional: ['optional', 'optional'],
+  save: ['Speichern', 'Save'], del: ['Löschen', 'Delete'], close: ['Schließen', 'Close'], undo: ['Rückgängig', 'Undo'], remove: ['Entfernen', 'Remove'], open: ['Öffnen', 'Open'],
+  saved: ['Gespeichert', 'Saved'], deleted: ['Gelöscht', 'Deleted'],
+  pick: ['Behandlung auswählen', 'Choose a treatment'], picked: ['Ausgewählt', 'Selected'], pickHint: ['Tippe unten auf eine Behandlung. Der Preis wird automatisch übernommen.', 'Tap a treatment below. Its price is filled in automatically.'],
+  search: ['Behandlung suchen', 'Search treatments'], all: ['Alle', 'All'], noMatch: ['Keine Behandlung gefunden.', 'No treatment found.'],
+  name: ['Name', 'Name'], nameEn: ['Name auf Englisch', 'Name in English'], desc: ['Beschreibung', 'Description'], descEn: ['Beschreibung auf Englisch', 'Description in English'],
+  category: ['Kategorie', 'Category'], newCat: ['+ Neue Kategorie', '+ New category'], catName: ['Name der Kategorie', 'Category name'], minutes: ['Dauer in Minuten', 'Duration in minutes'], english: ['Englische Texte', 'English texts'],
+  vendor: ['Wofür / Geschäft', 'What for / shop'], receipt: ['Beleg', 'Receipt'], takePhoto: ['Foto aufnehmen', 'Take photo'], chooseFile: ['Bild oder PDF', 'Image or PDF'],
+  receiptHint: ['Betrag, Datum und Geschäft werden aus dem Beleg vorausgefüllt.', 'Amount, date and shop are filled in from the receipt.'],
+  reading: ['Beleg wird gelesen …', 'Reading receipt …'], readOk: ['Aus dem Beleg vorausgefüllt. Bitte prüfen.', 'Filled in from the receipt. Please check.'],
+  readUnsure: ['Endbetrag nicht eindeutig. Bitte prüfen.', 'The total is not clear. Please check.'], readNone: ['Kein Betrag erkannt. Bitte selbst eintragen.', 'No amount found. Please enter it yourself.'],
+  readFail: ['Beleg konnte nicht gelesen werden. Er wird trotzdem gespeichert.', 'The receipt could not be read. It will still be saved.'], badFile: ['Diese Datei kann nicht geöffnet werden. Nimm bitte ein Bild oder PDF.', 'This file cannot be opened. Please use an image or PDF.'],
+  otherAmounts: ['Andere Beträge auf dem Beleg', 'Other amounts on the receipt'], hasReceipt: ['mit Beleg', 'with receipt'], receiptGone: ['Der Beleg ist auf diesem Gerät nicht vorhanden.', 'The receipt is not on this device.'], download: ['Herunterladen', 'Download'],
+  errAmount: ['Bitte einen gültigen Betrag eintragen, zum Beispiel 32,50.', 'Please enter a valid amount, for example 32.50.'], errDate: ['Bitte ein Datum wählen.', 'Please choose a date.'], errName: ['Bitte einen Namen eintragen.', 'Please enter a name.'], errPick: ['Bitte mindestens eine Behandlung auswählen.', 'Please choose at least one treatment.'],
+  errStore: ['Speichern fehlgeschlagen. Der Speicher auf dem Gerät ist voll oder gesperrt.', 'Saving failed. Storage on this device is full or blocked.'],
+  broken: ['Gespeicherte Daten waren beschädigt und wurden beiseitegelegt. Stelle bitte eine Sicherung wieder her.', 'Stored data was damaged and has been set aside. Please restore a backup.'],
+  noIncome: ['Noch keine Einnahmen in diesem Monat.', 'No income this month yet.'], noExpenses: ['Noch keine Ausgaben in diesem Monat.', 'No expenses this month yet.'], noEntries: ['Keine Einträge in diesem Zeitraum.', 'No entries in this period.'],
+  perDay: ['Verlauf nach Tagen', 'By day'], perWeek: ['Verlauf nach Wochen', 'By week'], perMonth: ['Verlauf nach Monaten', 'By month'], table: ['Als Tabelle', 'As table'], period: ['Zeitraum', 'Period'],
+  topTreatments: ['Behandlungen', 'Treatments'], byCat: ['Ausgaben nach Kategorie', 'Expenses by category'], entries: ['Einträge', 'Entries'], cw: ['KW', 'Week'],
+  profile: ['Mein Konto', 'My account'], photo: ['Foto wählen', 'Choose photo'], company: ['Firma', 'Business'], street: ['Straße und Hausnummer', 'Street and number'], city: ['PLZ und Ort', 'Postcode and city'],
+  privacy: ['Diese Angaben bleiben nur auf diesem Gerät.', 'These details stay on this device only.'],
+  look: ['Darstellung', 'Appearance'], language: ['Sprache', 'Language'], theme: ['Design', 'Theme'], auto: ['Auto', 'Auto'], light: ['Hell', 'Light'], dark: ['Dunkel', 'Dark'],
+  data: ['Daten', 'Data'], backup: ['Sicherung speichern', 'Save backup'], restore: ['Sicherung laden', 'Load backup'], csv: ['Tabelle für Excel (CSV)', 'Spreadsheet (CSV)'],
+  dataHint: ['Alles liegt nur auf diesem Gerät. Speichere regelmäßig eine Sicherung, inklusive Belegen.', 'Everything is stored on this device only. Save a backup regularly; it includes receipts.'],
+  restoreAsk: ['Die Sicherung ersetzt alle Daten auf diesem Gerät. Fortfahren?', 'The backup replaces all data on this device. Continue?'], restoreBad: ['Das ist keine gültige Sicherung.', 'This is not a valid backup.'], restored: ['Sicherung geladen', 'Backup loaded'],
+  type: ['Art', 'Type'], text: ['Text', 'Text'], hello: ['Hallo', 'Hello'],
+};
+export let lang = 'de';
+export const setLang = l => { lang = l === 'en' ? 'en' : 'de'; };
+export const locale = () => lang === 'en' ? 'en-GB' : 'de-DE';
+export const t = k => T[k][lang === 'en' ? 1 : 0];
