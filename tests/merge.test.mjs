@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { stamp, merge, digest } from '../js/merge.js';
 
-const base = () => ({ v: 1, profile: { name: '' }, deleted: {}, cats: [], treatments: [{ id: 's1', de: 'A', cents: 100 }, { id: 's2', de: 'B', cents: 200 }], income: [], expenses: [] });
+const base = () => ({ v: 1, profile: { name: '' }, deleted: {}, closings: [], cats: [], treatments: [{ id: 's1', de: 'A', cents: 100 }, { id: 's2', de: 'B', cents: 200 }], income: [], expenses: [] });
 const edit = (s, now, fn) => { const n = structuredClone(s); fn(n); return stamp(s, n, now); };
 const same = (a, b) => { const x = merge(a, b), y = merge(b, a); assert.equal(digest(x), digest(y)); assert.equal(digest(merge(x, b)), digest(x)); return x; };
 

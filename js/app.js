@@ -4,6 +4,8 @@ import { uid, esc, parseMoney, parseCustomer, centsToInput, today, addDays, isDa
 import * as store from './store.js';
 import { stamp } from './merge.js';
 import * as cloud from './sync.js';
+import { dayTotals, lastEnd, closingSums, isStale, cashDays, FIELDS } from './cash.js';
+import { workbook, zip } from './xlsx.js';
 import { readReceipt, shrinkImage, pdfImages } from './receipt.js';
 
 const $ = s => document.querySelector(s);
@@ -13,7 +15,7 @@ const sheet = $('#sheet'), viewer = $('#viewer'), main = $('#main');
 let { state, healthy } = store.load();
 let prefs = {};
 try { prefs = JSON.parse(localStorage.getItem(store.PREFS) || '{}') || {}; } catch { /* Standardwerte */ }
-prefs = { theme: ['auto', 'light', 'dark'].includes(prefs.theme) ? prefs.theme : 'auto', lang: prefs.lang || (navigator.language?.startsWith('de') ? 'de' : 'en') };
+prefs = { remind: ['off', 'week', 'month'].includes(prefs.remind) ? prefs.remind : 'month', exported: String(prefs.exported ?? ''), theme: ['auto', 'light', 'dark'].includes(prefs.theme) ? prefs.theme : 'auto', lang: prefs.lang || (navigator.language?.startsWith('de') ? 'de' : 'en') };
 setLang(prefs.lang);
 
 const ui = { tab: 'overview', mode: 'day', anchor: today(), month: today(), bucket: null, cat: '', q: '' };
@@ -39,7 +41,8 @@ const tr = (o, k = '') => (lang === 'en' && (k ? o['den'] : o.en)) || (k ? o.dde
 const treatName = x => tr(x);
 const catOf = id => state.cats.find(c => c.id === id);
 const PAY = ['cash', 'paypal'];
-const payName = p => PAY.includes(p) ? t(p) : '';
+const PAY_OUT = [...PAY, 'bank'];
+const payName = p => PAY_OUT.includes(p) ? t(p) : '';
 const expCat = id => (EXPENSE_CATS[id] ?? EXPENSE_CATS.other)[lang === 'en' ? 1 : 0];
 
 const I = {
@@ -127,7 +130,7 @@ function periodNav(mode, anchor, act) {
 function entryRow(kind, e, showDate) {
   const inc = kind === 'income';
   const title = inc ? e.items.map(treatName).join(', ') : (e.vendor || expCat(e.cat));
-  const sub = [showDate && dayLabel(e.date), inc && payName(e.pay), inc && e.kid && `${t('customer')} ${e.kid}`, !inc && e.vendor && expCat(e.cat), e.note, e.receipt && t('hasReceipt')].filter(Boolean).join(' · ');
+  const sub = [showDate && dayLabel(e.date), !inc && e.vendor && expCat(e.cat), payName(e.pay), inc && e.kid && `${t('customer')} ${e.kid}`, e.note, e.receipt && t('hasReceipt')].filter(Boolean).join(' · ');
   return `<button class="row" data-act="edit-${kind}" data-id="${esc(e.id)}"><span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="num">${inc ? '' : '−'}${money(e.cents)}</span></button>`;
 }
 
@@ -141,18 +144,151 @@ function overview() {
   const list = (title, rows) => rows.length ? `<section class="card"><h2>${title}</h2><div class="rows">${rows.join('')}</div></section>` : '';
   // Bar und PayPal immer zeigen, "Ohne Angabe" nur, wenn es solche Einnahmen gibt
   const pays = [...PAY, ''].map(k => [k, inc.filter(e => (PAY.includes(e.pay) ? e.pay : '') === k)]).filter(([k, es]) => inc.length && (k || es.length));
-  return `<div class="seg" role="group" aria-label="${t('period')}">${['day', 'week', 'month', 'year'].map(m => `<button data-act="mode" data-v="${m}" aria-pressed="${ui.mode === m}">${t(m)}</button>`).join('')}</div>
+  return `${dueBanner()}<div class="seg" role="group" aria-label="${t('period')}">${['day', 'week', 'month', 'year'].map(m => `<button data-act="mode" data-v="${m}" aria-pressed="${ui.mode === m}">${t(m)}</button>`).join('')}</div>
   ${periodNav(ui.mode, ui.anchor, 'move')}
   <div class="stack over">
     <section class="card sum ${ui.mode === 'day' ? 'wide' : ''}"><h2>${t('profit')}</h2><div class="big num">${money(a - b)}</div><small class="dim">${t('profitHint')}</small>
       <dl><div><dt class="key k-in">${t('income')}</dt><dd class="num">${money(a)}</dd></div><div><dt class="key k-out">${t('expenses')}</dt><dd class="num">${money(b)}</dd></div></dl></section>
-    ${ui.mode === 'day' ? '' : chart()}
+    ${ui.mode === 'day' ? closingCard(ui.anchor) : chart()}
     ${list(t('byPay'), pays.map(([k, es]) => `<div class="row flat"><span>${k ? t(k) : t('noPay')}<small>${es.length} ×</small></span><span class="num">${money(sum(es))}</span></div>`))}
     ${ui.mode === 'day' ? list(t('income'), inc.map(e => entryRow('income', e))) + list(t('expenses'), exp.map(e => entryRow('expenses', e)))
       : list(t('topTreatments'), [...treat.values()].sort((x, y) => y.c - x.c).map(x => `<div class="row flat"><span>${esc(x.name)}<small>${x.n} ×</small></span><span class="num">${money(x.c)}</span></div>`))
       + list(t('byCat'), [...cats].sort((x, y) => y[1] - x[1]).map(([k, c]) => `<div class="row flat"><span>${esc(expCat(k))}</span><span class="num">${money(c)}</span></div>`))}
+    ${ui.mode === 'week' || ui.mode === 'month' ? list(t('closings'), cashDays(state, r).filter(d => d.date <= today()).map(closingRow)) : ''}
     ${inc.length + exp.length ? '' : `<p class="empty wide">${t('noEntries')}</p>`}
-  </div>${fab(['add-expenses', 'addExpense'], ['add-income', 'addIncome'])}`;
+  </div><p class="tools"><button class="btn" data-act="export">${icon('income')}${t('export')}</button></p>${fab(['add-expenses', 'addExpense'], ['add-income', 'addIncome'])}`;
+}
+
+// ---------- Kassenabschluss ----------
+const signed = c => (c > 0 ? '+' : '') + money(c);
+function closingCard(date) {
+  if (date > today()) return '';
+  const c = state.closings.find(x => x.date === date);
+  if (!c) return `<section class="card"><h2>${t('closing')}</h2><p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p><button class="btn" data-act="closing" data-v="${date}">${t('closeDay')}</button></section>`;
+  const s = closingSums(c), line = (l, v) => `<div class="row flat"><span>${l}</span><span class="num">${v}</span></div>`;
+  return `<section class="card"><h2>${t('closing')}</h2>${isStale(state, c) ? `<p class="err" role="status">${t('stale')}</p>` : ''}<div class="rows">
+    ${line(t('cCount'), money(c.counted))}${line(t('cDiff'), signed(s.diff))}${line(t('cEnd'), money(s.end))}${line(t('pIn'), money(c.ppIn))}</div>
+    <button class="link" data-act="closing" data-v="${date}">${t('open')}</button></section>`;
+}
+function closingRow({ date, closing: c }) {
+  const stale = c && isStale(state, c), diff = c && closingSums(c).diff;
+  return `<button class="row flat" data-act="closing" data-v="${date}"><span>${dayLabel(date)}<small>${t(!c ? 'notClosed' : stale ? 'staleShort' : 'closedOk')}${diff ? ` · ${t('cDiff')} ${signed(diff)}` : ''}</small></span><span class="num">${c ? money(c.counted) : icon('right')}</span></button>`;
+}
+function closingForm(date) {
+  const c = state.closings.find(x => x.date === date), now = dayTotals(state, date), prev = lastEnd(state, date);
+  draft = { kind: 'closings', id: c?.id, date, now, prev };
+  const row = (l, v) => `<div class="row flat"><span>${l}</span><span class="num">${v}</span></div>`, out = v => (v ? '−' : '') + money(v);
+  const amt = (id, v, label) => field(`${label} (€)`, input(id, v == null ? '' : centsToInput(v, lang), 'inputmode="decimal" autocomplete="off"'));
+  openSheet(`${t('closing')}`, `<p><b>${fmt(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</b>${c ? `<br><small class="dim">${t('closedAt')} ${new Date(c.at).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' })}</small>` : ''}</p>
+    ${c && isStale(state, c) ? `<p class="err">${t('stale')}</p>` : ''}${now.noPay ? `<p class="err">${t('noPayWarn')} ${now.noPay}</p>` : ''}
+    <h2>${t('cash')}</h2>${amt('kStart', c?.start ?? prev ?? 0, t('cStart'))}<p class="small dim" id="kPrev"></p>
+    <div class="card rows">${row(t('cIn'), money(now.cashIn))}${row(t('cOut'), out(now.cashOut))}${row(t('cExp'), '<b id="kExp"></b>')}</div>
+    ${amt('kCount', c?.counted, t('cCount'))}${errBox}${amt('kTake', c?.withdrawn || null, t('cTake'))}
+    <div class="card rows">${row(t('cDiff'), '<b id="kDiff"></b>')}${row(t('cEnd'), '<b id="kEnd"></b>')}</div>
+    <h2>PayPal</h2><div class="card rows">${row(t('pIn'), money(now.ppIn))}${row(t('pOut'), out(now.ppOut))}${row(t('pNet'), `<b>${money(now.ppIn - now.ppOut)}</b>`)}</div>
+    ${amt('kPp', c?.ppCounted, `${t('pCount')}, ${t('optional')}`)}<div class="card rows">${row(t('cDiff'), '<b id="kPpDiff"></b>')}</div>
+    ${field(`${t('note')} (${t('optional')})`, input('fNote', c?.note ?? '', 'maxlength="200"'))}`, { del: !!c });
+  drawClosing();
+}
+function readClosing() {
+  const v = id => $(id).value.trim(), d = draft;
+  return { ...Object.fromEntries(FIELDS.map(k => [k, d.now[k]])), start: v('#kStart') ? parseMoney(v('#kStart')) : 0, counted: parseMoney(v('#kCount')),
+    withdrawn: v('#kTake') ? parseMoney(v('#kTake')) : 0, ppCounted: v('#kPp') ? parseMoney(v('#kPp')) : null };
+}
+function drawClosing() {
+  const c = readClosing(), s = closingSums(c), put = (id, ok, v, f = money) => { $(id).textContent = ok ? f(v) : '–'; };
+  put('#kExp', c.start != null, s.expected);
+  put('#kDiff', c.start != null && c.counted != null, s.diff, signed);
+  put('#kEnd', c.counted != null && c.withdrawn != null, s.end);
+  put('#kPpDiff', c.ppCounted != null, s.ppDiff, signed);
+  $('#kPrev').textContent = draft.prev != null && c.start !== draft.prev ? `${t('startWarn')} ${money(draft.prev)}` : '';
+}
+function saveClosing() {
+  const d = draft, c = readClosing();
+  if (c.start == null) return fail(t('errAmount'), $('#kStart'));
+  if (c.counted == null) return fail(t('errCount'), $('#kCount'));
+  if (c.withdrawn == null) return fail(t('errAmount'), $('#kTake'));
+  if (c.withdrawn > c.counted) return fail(t('errTake'), $('#kTake'));
+  if (c.ppCounted == null && $('#kPp').value.trim()) return fail(t('errAmount'), $('#kPp'));
+  // Feste Kennung je Tag: zwei Geräte erzeugen so nie zwei Abschlüsse für denselben Tag
+  if (commit(s => upsert(s.closings, { id: `c-${d.date}`, date: d.date, at: Date.now(), ...c, note: $('#fNote').value.trim() }))) done(t('saved'));
+}
+
+// ---------- Export ----------
+const ALL = { start: '0000-01-01', end: '9999-12-31' };
+const xrange = () => draft.mode === 'all' ? ALL : range(draft.mode, draft.anchor);
+function exportForm(mode = ui.tab === 'overview' ? ui.mode : 'month', anchor = ui.tab === 'overview' ? ui.anchor : ui.month) {
+  draft = { kind: 'export', mode, anchor };
+  openSheet(t('export'), '<div class="stack" id="xb"></div>', { save: false });
+  drawExport();
+}
+function drawExport() {
+  const d = draft, r = xrange(), n = k => inRange(state[k], r).length;
+  $('#xb').innerHTML = `<p class="small dim">${t('exportHint')}</p>
+    <div class="seg" role="group" aria-label="${t('period')}">${['day', 'week', 'month', 'year', 'all'].map(m => `<button type="button" data-act="xmode" data-v="${m}" aria-pressed="${d.mode === m}">${t(m === 'all' ? 'everything' : m)}</button>`).join('')}</div>
+    ${d.mode === 'all' ? '' : periodNav(d.mode, d.anchor, 'xmove')}
+    <div class="card rows">${['income', 'expenses', 'closings'].map(k => `<div class="row flat"><span>${t(k)}</span><span class="num">${n(k)}</span></div>`).join('')}</div>${errBox}
+    <button class="btn primary" type="button" data-act="xgo" data-v="xlsx">${t('xlsx')}</button><button class="btn" type="button" data-act="xgo" data-v="zip">${t('zip')}</button>
+    ${segRow(t('remind'), 'remind', ['off', 'week', 'month'].map(k => [k, t('r_' + k)]), prefs.remind)}`;
+}
+const periodKey = (mode, a) => mode === 'all' ? 'all' : mode === 'year' ? a.slice(0, 4) : mode === 'month' ? a.slice(0, 7) : mode === 'week' ? range('week', a).start : a;
+const slug = s => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+function buildExport(r) {
+  const by = k => inRange(state[k], r).sort((a, b) => a.date.localeCompare(b.date));
+  const inc = by('income'), exp = by('expenses'), clo = by('closings'), D = date => ({ date }), M = cents => ({ cents });
+  const files = new Map(), names = new Set();
+  exp.forEach(e => {
+    if (!e.receipt) return;
+    const base = `${e.date}_${slug(e.vendor || expCat(e.cat))}_${(e.cents / 100).toFixed(2).replace('.', '-')}`, ext = e.receipt.type === 'application/pdf' ? 'pdf' : 'jpg';
+    let name = `${base}.${ext}`;
+    for (let i = 2; names.has(name); i++) name = `${base}_${i}.${ext}`;
+    names.add(name); files.set(e.id, name);
+  });
+  const payRow = (label, k) => [label, M(sum(inc.filter(e => (e.pay || '') === k))), M(sum(exp.filter(e => (e.pay || '') === k)))];
+  const sheets = [
+    { name: t('sums'), widths: [24, 16, 16, 16], head: ['', t('income'), t('expenses'), t('profit')],
+      rows: [payRow(t('cash'), 'cash'), payRow('PayPal', 'paypal'), payRow(t('bank'), 'bank'), payRow(t('noPay'), '')], total: [t('total'), M(sum(inc)), M(sum(exp)), M(sum(inc) - sum(exp))] },
+    { name: t('income'), widths: [12, 44, 14, 14, 12, 30], head: [t('date'), t('treatments'), t('amount'), t('pay'), t('customer'), t('note')],
+      rows: inc.map(e => [D(e.date), e.items.map(treatName).join(', '), M(e.cents), payName(e.pay), e.kid ?? '', e.note]), total: [t('total'), '', M(sum(inc))] },
+    { name: t('expenses'), widths: [12, 30, 26, 14, 14, 44, 30], head: [t('date'), t('vendor'), t('category'), t('amount'), t('payE'), t('receiptFile'), t('note')],
+      rows: exp.map(e => [D(e.date), e.vendor, expCat(e.cat), M(e.cents), payName(e.pay), files.get(e.id) ?? '', e.note]), total: [t('total'), '', '', M(sum(exp))] },
+    { name: t('closings'), widths: [12, ...Array(13).fill(16), 30], head: [t('date'), t('cStart'), t('cIn'), t('cOut'), t('cExp'), t('cCount'), t('cDiff'), t('cTake'), t('cEnd'), t('pIn'), t('pOut'), t('pNet'), t('pCount'), `PayPal ${t('cDiff')}`, t('note')],
+      rows: clo.map(c => { const s = closingSums(c); return [D(c.date), M(c.start), M(c.cashIn), M(c.cashOut), M(s.expected), M(c.counted), M(s.diff), M(c.withdrawn), M(s.end), M(c.ppIn), M(c.ppOut), M(s.ppNet), M(c.ppCounted), M(s.ppDiff), [c.note, isStale(state, c) && t('staleShort')].filter(Boolean).join(' · ')]; }) },
+    { name: t('treatments'), widths: [28, 44, 12, 12], head: [t('topic'), t('name'), t('price'), 'min'], rows: topics(false).flatMap(c => state.treatments.filter(x => topicOf(x) === c.id).map(x => [tr(c), treatName(x), M(x.cents), x.min || ''])) },
+  ];
+  return { sheets, exp, files };
+}
+async function runExport(kind) {
+  const d = draft, { sheets, exp, files } = buildExport(xrange()), name = `beautybook-${periodKey(d.mode, d.anchor)}`;
+  const book = workbook(sheets);
+  let blob = book, missing = 0;
+  if (kind === 'zip') {
+    const out = [{ name: `${name}.xlsx`, data: new Uint8Array(await book.arrayBuffer()) }];
+    for (const e of exp) if (e.receipt) {
+      const f = await store.getReceipt(e.receipt.id);
+      f ? out.push({ name: `${slug(t('receipt'))}/${files.get(e.id)}`, data: new Uint8Array(f.buf) }) : missing++;
+    }
+    blob = new Blob([zip(out)], { type: 'application/zip' });
+  }
+  if (await deliver(blob, `${name}.${kind}`) === false) return;
+  markExported(d.mode, d.anchor);
+  if (missing) toast(`${t('missing')} ${missing}`); else toast(t('saved'));
+}
+// Fällig ist immer der letzte abgeschlossene Zeitraum, wenn es dort Einträge gibt
+function duePeriod() {
+  if (prefs.remind === 'off') return null;
+  const a = shift(prefs.remind, today(), -1), r = range(prefs.remind, a);
+  return prefs.exported < r.end && ['income', 'expenses', 'closings'].some(k => inRange(state[k], r).length) ? a : null;
+}
+function markExported(mode, anchor) {
+  const end = mode === 'all' ? today() : range(mode, anchor).end, due = duePeriod();
+  if (due && end >= range(prefs.remind, due).end && (mode === 'all' || range(mode, anchor).start <= range(prefs.remind, due).start)) {
+    prefs.exported = range(prefs.remind, due).end; savePrefs(); if (ui.tab === 'overview') render();
+  }
+}
+function dueBanner() {
+  const a = duePeriod();
+  return a ? `<section class="card due"><p><b>${t('due')}:</b> ${periodTitle(prefs.remind, a)}</p><div class="actions"><button class="btn primary" data-act="due">${t('export')}</button><button class="link" data-act="due-done">${t('later')}</button></div></section>` : '';
 }
 
 function bucketData() {
@@ -262,7 +398,7 @@ function incomeForm(e) {
     <div><h2>${t('pick')}</h2><input class="inp" type="search" id="pq" placeholder="${t('search')}" aria-label="${t('search')}"><div id="pcats"></div><div id="plist"></div></div>`, { del: !!e });
   drawPicked(); drawPay(); drawPicker();
 }
-const drawPay = () => { $('#pay').innerHTML = segRow(t('pay'), 'pay', PAY.map(k => [k, t(k)]), draft.pay); };
+const drawPay = () => { const out = draft.kind === 'expenses'; $('#pay').innerHTML = segRow(t(out ? 'payE' : 'pay'), 'pay', (out ? PAY_OUT : PAY).map(k => [k, t(k)]), draft.pay); };
 function drawPicker() { $('#pcats').innerHTML = chipRow(draft.cat, 'pcat'); $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
 function drawPicked() {
   $('#picked').innerHTML = draft.items.length ? `<div class="card items"><h2>${t('picked')}</h2><div class="rows">${draft.items.map((i, n) =>
@@ -273,14 +409,16 @@ function drawPicked() {
 function drawTotal() { const el = $('#ptotal'); if (el) el.textContent = money(draft.items.reduce((a, i) => a + (parseMoney(i.txt) ?? 0), 0)); }
 
 function expenseForm(e) {
-  draft = { kind: 'expenses', id: e?.id, receipt: e?.receipt ?? null, file: null, touched: new Set(e ? ['fAmount', 'fDate', 'fVendor'] : []) };
+  draft = { kind: 'expenses', id: e?.id, pay: e?.pay ?? '', receipt: e?.receipt ?? null, file: null, touched: new Set(e ? ['fAmount', 'fDate', 'fVendor'] : []) };
   openSheet(t(e ? 'editExpense' : 'newExpense'), `<div class="card" id="rc"></div>
     ${field(`${t('amount')} (€)`, input('fAmount', centsToInput(e?.cents, lang), `inputmode="decimal" placeholder="${lang === 'en' ? '0.00' : '0,00'}" autocomplete="off"`))}<div id="others"></div>${errBox}
+    <div id="pay"></div>
     ${dateField(e?.date ?? defaultDate())}
     ${field(t('vendor'), input('fVendor', e?.vendor ?? '', 'maxlength="80"'))}
     ${field(t('category'), `<select class="inp" id="fCat">${Object.keys(EXPENSE_CATS).map(k => `<option value="${k}" ${k === (e?.cat ?? 'material') ? 'selected' : ''}>${expCat(k)}</option>`).join('')}</select>`)}
     ${field(`${t('note')} (${t('optional')})`, input('fNote', e?.note ?? '', 'maxlength="200"'))}`, { del: !!e });
   $('#fAmount').classList.add('amount');
+  drawPay();
   drawReceipt();
 }
 const fileBtn = (label, ic, attrs) => `<label class="btn file">${icon(ic)}${label}<input type="file" ${attrs}></label>`;
@@ -373,7 +511,7 @@ function profileForm() {
     <p class="small dim">${t(cloud.connected() ? 'privacySync' : 'privacy')}</p>
     <h2>${t('look')}</h2>${segRow(t('theme'), 'theme', ['auto', 'light', 'dark'].map(k => [k, t(k)]), prefs.theme)}${segRow(t('language'), 'lang', [['de', 'Deutsch'], ['en', 'English']], prefs.lang)}
     <h2>${t('sync')}</h2><div class="stack" id="syncBox">${syncBox()}</div>
-    <h2>${t('data')}</h2><p class="small dim">${t(cloud.connected() ? 'dataSync' : 'dataHint')}</p><div class="actions"><button class="btn" type="button" data-act="backup">${t('backup')}</button>${fileBtn(t('restore'), 'file', 'data-file="restore" accept=".json,application/json"')}<button class="btn" type="button" data-act="csv">${t('csv')}</button></div>`);
+    <h2>${t('data')}</h2><p class="small dim">${t(cloud.connected() ? 'dataSync' : 'dataHint')}</p><div class="actions"><button class="btn" type="button" data-act="backup">${t('backup')}</button>${fileBtn(t('restore'), 'file', 'data-file="restore" accept=".json,application/json"')}<button class="btn" type="button" data-act="export-profile">${t('export')}</button></div>`);
 }
 
 // ---------- Speichern ----------
@@ -383,6 +521,7 @@ async function saveSheet(btn) {
     if (commit(s => Object.assign(s.profile, d.p))) done(t('saved'));
     return;
   }
+  if (d.kind === 'closings') return saveClosing();
   if (d.kind === 'cats') {
     const de = $('#fName').value.trim();
     if (!de) return fail(t('errName'), $('#fName'));
@@ -425,7 +564,8 @@ async function saveSheet(btn) {
   } else {
     entry.cents = parseMoney($('#fAmount').value);
     if (!entry.cents) return fail(t('errAmount'), $('#fAmount'));
-    Object.assign(entry, { vendor: $('#fVendor').value.trim(), cat: $('#fCat').value, receipt: d.receipt });
+    if (!PAY_OUT.includes(d.pay)) return fail(t('errPay'));
+    Object.assign(entry, { pay: d.pay, vendor: $('#fVendor').value.trim(), cat: $('#fCat').value, receipt: d.receipt });
     if (d.file) {
       btn.disabled = true;
       try { await store.putReceipts([d.file]); } catch { btn.disabled = false; return fail(t('errStore')); }
@@ -473,7 +613,7 @@ async function viewReceipt() {
 async function deliver(blob, name) {
   const f = new File([blob], name, { type: blob.type });
   if (matchMedia('(pointer:coarse)').matches && navigator.canShare?.({ files: [f] })) {
-    try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ files: [f] }); return; } catch (e) { if (e.name === 'AbortError') return false; }
   }
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
   document.body.append(a); a.click(); a.remove();
@@ -501,16 +641,6 @@ async function restore(file) {
   try { await store.putReceipts(receipts); } catch { return fail(t('errStore')); }
   if (commit(() => { state = next; })) { ui.cat = ''; done(t('restored')); }
 }
-function csv() {
-  const q = s => { s = String(s ?? ''); if (/^[=+\-@\t]/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
-  const n = c => (c / 100).toFixed(2).replace('.', lang === 'en' ? '.' : ',');
-  const rows = [...state.income.map(e => [e.date, t('income'), e.items.map(treatName).join(', '), '', e.cents, e.note, payName(e.pay), e.kid ?? '']),
-    ...state.expenses.map(e => [e.date, t('expenses'), e.vendor, expCat(e.cat), -e.cents, e.note, '', ''])].sort((a, b) => a[0].localeCompare(b[0]));
-  const text = [[t('date'), t('type'), t('text'), t('category'), `${t('amount')} EUR`, t('note'), t('pay'), t('customer')].map(q).join(';'),
-    ...rows.map(r => [r[0], q(r[1]), q(r[2]), q(r[3]), n(r[4]), q(r[5]), q(r[6]), r[7]].join(';'))].join('\r\n');
-  return deliver(new Blob(['\ufeff' + text], { type: 'text/csv' }), `beautybook-${today()}.csv`);
-}
-
 // ---------- Ereignisse ----------
 const byId = (k, id) => state[k].find(x => x.id === id);
 const actions = {
@@ -527,6 +657,12 @@ const actions = {
   unpick: v => { draft.items.splice(+v, 1); drawPicked(); },
   amount: v => { $('#fAmount').value = centsToInput(+v, lang); draft.touched.add('fAmount'); },
   'add-income': () => incomeForm(), 'add-expenses': () => expenseForm(), 'add-treatment': v => treatmentForm(null, v), 'add-topic': () => topicForm(), 'edit-topic': (_, id) => topicForm(catOf(id)),
+  closing: v => closingForm(v), export: () => exportForm(),
+  'export-profile': () => { const p = draft.p; if (Object.keys(p).length && !commit(s => Object.assign(s.profile, p))) return; render(); exportForm('month', today()); },
+  xmode: v => { draft.mode = v; drawExport(); }, xmove: v => { draft.anchor = +v ? shift(draft.mode, draft.anchor, +v) : today(); drawExport(); },
+  xgo: async (v, _, b) => { b.disabled = true; try { await runExport(v); } catch (e) { console.warn(e); if ($('#err')) fail(t('exportFail')); } b.disabled = false; },
+  remind: v => { prefs.remind = v; savePrefs(); drawExport(); if (ui.tab === 'overview') render(); },
+  due: () => exportForm(prefs.remind, duePeriod()), 'due-done': () => { prefs.exported = range(prefs.remind, duePeriod()).end; savePrefs(); render(); },
   'edit-income': (_, id) => incomeForm(byId('income', id)), 'edit-expenses': (_, id) => expenseForm(byId('expenses', id)), 'edit-treatment': (_, id) => treatmentForm(byId('treatments', id)),
   profile: () => profileForm(), save: (_, __, b) => saveSheet(b), delete: removeEntry, close: () => sheet.close(),
   view: viewReceipt, 'close-viewer': () => viewer.close(), 'get-receipt': () => deliver(new Blob([viewer.file.buf], { type: viewer.file.type }), viewer.file.name),
@@ -536,7 +672,7 @@ const actions = {
   lang: v => { prefs.lang = v; setLang(v); savePrefs(); render(); profileForm(); },
   sync: async () => { if (!await cloud.sync() && cloud.status.state !== 'busy') toast(cloudText()); else if (!sheet.open) toast(cloudText()); },
   'sync-on': (_, __, b) => connectSync(b), 'sync-off': () => { cloud.disconnect(); profileForm(); $('#syncBox').scrollIntoView({ block: 'center' }); },
-  backup: () => backup().catch(() => fail(t('errStore'))), csv,
+  backup: () => backup().catch(() => fail(t('errStore'))),
 };
 document.addEventListener('click', e => {
   if (e.target === sheet && draft?.kind !== 'income' && draft?.kind !== 'expenses' && draft?.kind !== 'treatments' && draft?.kind !== 'cats') return sheet.close();
@@ -552,6 +688,7 @@ document.addEventListener('input', e => {
   if (el.id === 'q') { ui.q = el.value; $('#tlist').innerHTML = treatmentList(ui.q, ui.cat, 'edit-treatment'); }
   if (el.id === 'pq') { draft.q = el.value; $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
   if (el.dataset.item) { draft.items[+el.dataset.item].txt = el.value; drawTotal(); }
+  if (draft?.kind === 'closings') drawClosing();
   if (el.dataset.keep) draft[el.dataset.keep] = el.value;
   if (el.dataset.p) draft.p[el.dataset.p] = el.value;
   if ($('#err')) $('#err').textContent = '';

@@ -105,6 +105,9 @@ th+th,td{text-align:right;}
 .group{display:flex;justify-content:space-between;gap:12px;align-items:baseline;margin:20px 2px 8px;}
 .group .icon{color:var(--accent);margin:-10px -8px -10px 0;}
 .group:has(.icon){align-items:center;}
+.tools{margin-top:16px;}
+.due{margin-bottom:12px;border:1px solid var(--accent);}
+.due .actions{align-items:center;gap:16px;margin-top:10px;}
 .empty{padding:28px 8px;text-align:center;color:var(--dim);}
 .add{color:var(--accent);}
 .add svg{width:22px;height:22px;}
