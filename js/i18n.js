@@ -36,6 +36,8 @@ const T = {
   exportDo: ['Export mit Einnahmen, Ausgaben, Kassenabschlüssen und Behandlungen', 'Export with income, expenses, daily closings and treatments'], exportFail: ['Export fehlgeschlagen.', 'Export failed.'], missing: ['Belege fehlen auf diesem Gerät:', 'Receipts missing on this device:'],
   remind: ['An Export erinnern', 'Export reminder'], r_off: ['Aus', 'Off'], r_week: ['Wöchentlich', 'Weekly'], r_month: ['Monatlich', 'Monthly'], due: ['Export fällig', 'Export due'], later: ['Schon erledigt', 'Already done'],
   receiptFile: ['Belegdatei', 'Receipt file'], sums: ['Summen', 'Totals'],
+  shops: ['Vorlagen', 'Templates'], shopsHint: ['Tippe bei einer Ausgabe auf eine Vorlage, dann werden Geschäft und Kategorie ausgefüllt.', 'Tap a template when adding an expense to fill in shop and category.'],
+  newShop: ['Neue Vorlage', 'New template'], editShop: ['Vorlage bearbeiten', 'Edit template'], shopName: ['Geschäft', 'Shop'], shopSave: ['Als Vorlage speichern', 'Save as template'], errShop: ['Diese Vorlage gibt es schon.', 'This template already exists.'], noShops: ['Noch keine Vorlagen.', 'No templates yet.'], none: ['Offen', 'None'],
   errPay: ['Bitte die Zahlungsart auswählen.', 'Please choose a payment method.'], errCustomer: ['Die Kunden-ID muss eine Zahl von 1 bis 9999 sein.', 'The customer ID must be a number from 1 to 9999.'],
   vendor: ['Wofür / Geschäft', 'What for / shop'], receipt: ['Beleg', 'Receipt'], takePhoto: ['Foto aufnehmen', 'Take photo'], chooseFile: ['Bild oder PDF', 'Image or PDF'],
   receiptHint: ['Betrag, Datum und Geschäft werden aus dem Beleg vorausgefüllt.', 'Amount, date and shop are filled in from the receipt.'],

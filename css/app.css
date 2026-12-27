@@ -110,7 +110,8 @@ th+th,td{text-align:right;}
 .due .actions{align-items:center;gap:16px;margin-top:10px;}
 .empty{padding:28px 8px;text-align:center;color:var(--dim);}
 .add{color:var(--accent);}
-.add svg{width:22px;height:22px;}
+.row svg{width:20px;height:20px;color:var(--accent);}
+.row .add svg{width:22px;height:22px;}
 
 .chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:10px -16px 0;padding:3px 16px;}
 .chips::-webkit-scrollbar{display:none;}

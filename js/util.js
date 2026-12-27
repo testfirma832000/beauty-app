@@ -79,5 +79,12 @@ export function buckets(mode, anchor) {
   return out;
 }
 
+// Findet die Vorlage zum erkannten Geschäft, z. B. "dm-drogerie markt" -> dm. Nur ganze Wörter, längster Name zuerst.
+export function matchShop(shops, text) {
+  const norm = s => ' ' + String(s ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim() + ' ';
+  const hay = norm(text);
+  return [...shops].sort((a, b) => b.name.length - a.name.length).find(s => norm(s.name).trim() && hay.includes(norm(s.name))) ?? null;
+}
+
 export const inRange = (list, r) => list.filter(x => x.date >= r.start && x.date <= r.end);
 export const sum = list => list.reduce((a, x) => a + x.cents, 0);

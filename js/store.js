@@ -1,5 +1,5 @@
 // Speicher auf dem Gerät: Einträge in localStorage, Belege (Bilder/PDF) in IndexedDB.
-import { SEED_CATEGORIES, seedTreatments } from './data.js';
+import { SEED_CATEGORIES, seedTreatments, seedShops } from './data.js';
 import { isDate } from './util.js';
 import { stamp } from './merge.js';
 
@@ -15,6 +15,7 @@ const fresh = () => ({
   income: [],
   expenses: [],
   closings: [],
+  shops: seedShops(),
 });
 
 const isObj = x => x && typeof x === 'object' && !Array.isArray(x);
@@ -22,15 +23,16 @@ const okEntry = x => isObj(x) && typeof x.id === 'string' && isDate(String(x.dat
 
 // Prüft Daten aus Speicher oder Sicherung. Wirft, statt still etwas wegzulassen.
 export function validate(s) {
-  if (isObj(s) && s.closings === undefined) s.closings = [];   // Daten aus älteren Versionen
+  if (isObj(s)) { s.closings ??= []; s.shops ??= seedShops(); }   // Daten aus älteren Versionen
   const ok = isObj(s) && s.v === 1 && isObj(s.profile)
-    && ['cats', 'treatments', 'income', 'expenses', 'closings'].every(k => Array.isArray(s[k]))
+    && ['cats', 'treatments', 'income', 'expenses', 'closings', 'shops'].every(k => Array.isArray(s[k]))
     && s.cats.every(c => isObj(c) && typeof c.id === 'string' && typeof c.de === 'string')
     && s.treatments.every(t => isObj(t) && typeof t.id === 'string' && typeof t.de === 'string' && Number.isSafeInteger(t.cents))
     && s.income.every(e => okEntry(e) && Array.isArray(e.items) && e.items.every(i => isObj(i) && Number.isSafeInteger(i.cents)))
     && s.expenses.every(e => okEntry(e) && (e.receipt == null || (isObj(e.receipt) && typeof e.receipt.id === 'string')))
     && s.closings.every(c => isObj(c) && typeof c.id === 'string' && isDate(String(c.date))
       && ['start', 'cashIn', 'cashOut', 'counted', 'withdrawn', 'ppIn', 'ppOut'].every(k => Number.isSafeInteger(c[k])) && (c.ppCounted == null || Number.isSafeInteger(c.ppCounted)))
+    && s.shops.every(x => isObj(x) && typeof x.id === 'string' && typeof x.name === 'string')
     && ['name', 'company', 'street', 'city', 'photo'].every(k => typeof s.profile[k] === 'string')
     && (s.deleted === undefined || (isObj(s.deleted) && Object.values(s.deleted).every(Number.isFinite)));
   if (!ok) throw new Error('invalid');

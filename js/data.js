@@ -112,6 +112,10 @@ const ROWS = [
 export const seedTreatments = () => ROWS.map(([cat, cents, min, de, en, dde = '', den = ''], i) =>
   ({ id: 's' + (i + 1), cat, cents, min, de, en, dde, den }));
 
+// Vorlagen für Ausgaben; in der App bearbeitbar
+export const seedShops = () => [['dm', 'material'], ['Rossmann', 'material'], ['Lidl', 'material'], ['Aldi', 'material'], ['Rewe', 'material'], ['Edeka', 'material'], ['Amazon', 'material']]
+  .map(([name, cat], i) => ({ id: 'shop' + (i + 1), name, cat, pay: '' }));
+
 export const EXPENSE_CATS = {
   material: ['Material & Produkte', 'Supplies & products'],
   rent: ['Miete & Nebenkosten', 'Rent & utilities'],

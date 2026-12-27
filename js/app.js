@@ -1,6 +1,6 @@
 import { t, lang, setLang, locale } from './i18n.js';
 import { EXPENSE_CATS } from './data.js';
-import { uid, esc, parseMoney, parseCustomer, centsToInput, today, addDays, isDate, toDate, range, shift, buckets, isoWeek, inRange, sum } from './util.js';
+import { uid, esc, parseMoney, parseCustomer, centsToInput, today, addDays, isDate, toDate, range, shift, buckets, isoWeek, inRange, sum, matchShop } from './util.js';
 import * as store from './store.js';
 import { stamp } from './merge.js';
 import * as cloud from './sync.js';
@@ -112,8 +112,8 @@ async function connectSync(btn) {
   if (draft?.kind === 'profile') { delete draft.sToken; profileForm(); $('#syncBox').scrollIntoView({ block: 'center' }); }
 }
 
-const fab = (...acts) => `<div class="fabs">${acts.map(([act, label], i) =>
-  `<button class="btn ${i === acts.length - 1 ? 'primary' : ''}" data-act="${act}">${icon('plus')}${t(label)}</button>`).join('')}</div>`;
+const fab = (...acts) => `<div class="fabs">${acts.map(([act, label, ic = 'plus'], i) =>
+  `<button class="btn ${i === acts.length - 1 ? 'primary' : ''}" data-act="${act}">${icon(ic)}${t(label)}</button>`).join('')}</div>`;
 
 function periodTitle(mode, a) {
   const { start, end } = range(mode, a);
@@ -342,7 +342,7 @@ function ledger(kind) {
     <section class="card sum"><h2>${t('total')}</h2><div class="big num">${money(sum(list))}</div></section>
     ${[...days].map(([d, es]) => `<div class="group"><h2>${dayLabel(d)}</h2><span class="num dim">${money(sum(es))}</span></div><div class="card rows">${es.map(e => entryRow(kind, e)).join('')}</div>`).join('')
       || `<p class="empty">${t(kind === 'income' ? 'noIncome' : 'noExpenses')}</p>`}
-    ${fab(kind === 'income' ? ['add-income', 'addIncome'] : ['add-expenses', 'addExpense'])}`;
+    ${kind === 'income' ? fab(['add-income', 'addIncome']) : fab(['shops', 'shops', 'edit'], ['add-expenses', 'addExpense'])}`;
 }
 
 // ---------- Behandlungen ----------
@@ -398,7 +398,7 @@ function incomeForm(e) {
     <div><h2>${t('pick')}</h2><input class="inp" type="search" id="pq" placeholder="${t('search')}" aria-label="${t('search')}"><div id="pcats"></div><div id="plist"></div></div>`, { del: !!e });
   drawPicked(); drawPay(); drawPicker();
 }
-const drawPay = () => { const out = draft.kind === 'expenses'; $('#pay').innerHTML = segRow(t(out ? 'payE' : 'pay'), 'pay', (out ? PAY_OUT : PAY).map(k => [k, t(k)]), draft.pay); };
+const drawPay = () => { const out = draft.kind !== 'income'; $('#pay').innerHTML = segRow(t(out ? 'payE' : 'pay'), 'pay', [...(draft.kind === 'shops' ? [['', t('none')]] : []), ...(out ? PAY_OUT : PAY).map(k => [k, t(k)])], draft.pay); };
 function drawPicker() { $('#pcats').innerHTML = chipRow(draft.cat, 'pcat'); $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
 function drawPicked() {
   $('#picked').innerHTML = draft.items.length ? `<div class="card items"><h2>${t('picked')}</h2><div class="rows">${draft.items.map((i, n) =>
@@ -409,18 +409,58 @@ function drawPicked() {
 function drawTotal() { const el = $('#ptotal'); if (el) el.textContent = money(draft.items.reduce((a, i) => a + (parseMoney(i.txt) ?? 0), 0)); }
 
 function expenseForm(e) {
-  draft = { kind: 'expenses', id: e?.id, pay: e?.pay ?? '', receipt: e?.receipt ?? null, file: null, touched: new Set(e ? ['fAmount', 'fDate', 'fVendor'] : []) };
+  draft = { kind: 'expenses', id: e?.id, pay: e?.pay ?? '', receipt: e?.receipt ?? null, file: null, touched: new Set(e ? ['fAmount', 'fDate', 'fVendor', 'fCat'] : []) };
   openSheet(t(e ? 'editExpense' : 'newExpense'), `<div class="card" id="rc"></div>
     ${field(`${t('amount')} (€)`, input('fAmount', centsToInput(e?.cents, lang), `inputmode="decimal" placeholder="${lang === 'en' ? '0.00' : '0,00'}" autocomplete="off"`))}<div id="others"></div>${errBox}
+    <div><p class="dim" style="margin-bottom:6px">${t('vendor')}</p><div class="chips wrap" id="shopChips"></div>${input('fVendor', e?.vendor ?? '', `maxlength="80" aria-label="${t('vendor')}" style="margin-top:8px"`)}<button type="button" class="link" id="shopSave" data-act="shop-save" hidden>${t('shopSave')}</button></div>
+    ${field(t('category'), `<select class="inp" id="fCat">${Object.keys(EXPENSE_CATS).map(k => `<option value="${k}" ${k === (e?.cat ?? 'material') ? 'selected' : ''}>${expCat(k)}</option>`).join('')}</select>`)}
     <div id="pay"></div>
     ${dateField(e?.date ?? defaultDate())}
-    ${field(t('vendor'), input('fVendor', e?.vendor ?? '', 'maxlength="80"'))}
-    ${field(t('category'), `<select class="inp" id="fCat">${Object.keys(EXPENSE_CATS).map(k => `<option value="${k}" ${k === (e?.cat ?? 'material') ? 'selected' : ''}>${expCat(k)}</option>`).join('')}</select>`)}
     ${field(`${t('note')} (${t('optional')})`, input('fNote', e?.note ?? '', 'maxlength="200"'))}`, { del: !!e });
   $('#fAmount').classList.add('amount');
   drawPay();
+  drawShops();
   drawReceipt();
 }
+// ---------- Vorlagen ----------
+const shopList = () => [...state.shops].sort((a, b) => a.name.localeCompare(b.name, locale(), { sensitivity: 'base' }));
+const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+function drawShops() {
+  const v = $('#fVendor').value;
+  $('#shopChips').innerHTML = shopList().map(s => `<button type="button" class="chip" data-act="shop" data-id="${esc(s.id)}" aria-pressed="${sameName(s.name, v)}">${esc(s.name)}</button>`).join('');
+  $('#shopSave').hidden = !v.trim() || state.shops.some(s => sameName(s.name, v));
+}
+function useShop(s) {
+  $('#fVendor').value = s.name;
+  if (EXPENSE_CATS[s.cat]) $('#fCat').value = s.cat;
+  if (PAY_OUT.includes(s.pay)) { draft.pay = s.pay; drawPay(); }
+  drawShops();
+}
+function shopsSheet() {
+  draft = { kind: 'shoplist' };
+  openSheet(t('shops'), `<p class="small dim">${t('shopsHint')}</p>${state.shops.length ? `<div class="card rows">${shopList().map(s => `<button type="button" class="row" data-act="edit-shop" data-id="${esc(s.id)}"><span>${esc(s.name)}<small>${[expCat(s.cat), payName(s.pay)].filter(Boolean).map(esc).join(' · ')}</small></span>${icon('edit')}</button>`).join('')}</div>` : `<p class="empty">${t('noShops')}</p>`}
+    <button class="btn primary" type="button" data-act="edit-shop">${icon('plus')}${t('newShop')}</button>`, { save: false });
+}
+function shopForm(s) {
+  draft = { kind: 'shops', id: s?.id, pay: s?.pay ?? '' };
+  openSheet(t(s ? 'editShop' : 'newShop'), `${field(t('shopName'), input('fName', s?.name ?? '', 'maxlength="60"'))}${errBox}
+    ${field(t('category'), `<select class="inp" id="fCat">${Object.keys(EXPENSE_CATS).map(k => `<option value="${k}" ${k === (s?.cat ?? 'material') ? 'selected' : ''}>${expCat(k)}</option>`).join('')}</select>`)}<div id="pay"></div>`, { del: !!s });
+  drawPay();
+}
+function saveShop() {
+  const { id, pay } = draft, name = $('#fName').value.trim();
+  if (!name) return fail(t('errName'), $('#fName'));
+  if (state.shops.some(s => s.id !== id && sameName(s.name, name))) return fail(t('errShop'), $('#fName'));
+  const cat = $('#fCat').value;
+  if (commit(s => upsert(s.shops, { id: id ?? uid(), name, cat, pay }))) { shopsSheet(); toast(t('saved')); }
+}
+function removeShop() {
+  const idx = state.shops.findIndex(s => s.id === draft.id), old = state.shops[idx];
+  if (idx >= 0 && !commit(s => s.shops.splice(idx, 1))) return;
+  shopsSheet();
+  if (old) toast(t('deleted'), () => { if (commit(s => s.shops.splice(idx, 0, old)) && draft?.kind === 'shoplist') shopsSheet(); });
+}
+
 const fileBtn = (label, ic, attrs) => `<label class="btn file">${icon(ic)}${label}<input type="file" ${attrs}></label>`;
 function drawReceipt(status = '', progress = null) {
   const d = draft, box = $('#rc');
@@ -464,7 +504,14 @@ async function takeReceipt(blob) {
     // Nur Felder füllen, die nicht schon von Hand geändert wurden
     const put = (id, v) => { if (v && !d.touched.has(id)) { $('#' + id).value = v; $('#' + id).classList.add('auto'); } };
     if (r.cents != null) { put('fAmount', centsToInput(r.cents, lang)); $('#err').textContent = ''; }
-    put('fDate', r.date); put('fVendor', r.vendor);
+    put('fDate', r.date);
+    const shop = matchShop(state.shops, r.vendor);
+    if (shop && !d.touched.has('fVendor')) {
+      put('fVendor', shop.name);
+      if (EXPENSE_CATS[shop.cat]) put('fCat', shop.cat);
+      if (PAY_OUT.includes(shop.pay) && !d.pay) { d.pay = shop.pay; drawPay(); }
+    } else put('fVendor', r.vendor);
+    drawShops();
     if (r.others.length) $('#others').innerHTML = `<p class="small dim" style="margin-bottom:6px">${t('otherAmounts')}</p><div class="chips wrap">${r.others.map(c => `<button type="button" class="chip num" data-act="amount" data-v="${c}">${money(c)}</button>`).join('')}</div>`;
     msg = t(r.cents == null ? 'readNone' : r.sure ? 'readOk' : 'readUnsure');
   } catch (err) { console.warn(err); msg = t('readFail'); }
@@ -522,6 +569,7 @@ async function saveSheet(btn) {
     return;
   }
   if (d.kind === 'closings') return saveClosing();
+  if (d.kind === 'shops') return saveShop();
   if (d.kind === 'cats') {
     const de = $('#fName').value.trim();
     if (!de) return fail(t('errName'), $('#fName'));
@@ -580,6 +628,7 @@ function done(msg) { sheet.close(); render(); toast(msg); navigator.storage?.per
 
 function removeEntry() {
   if (draft.kind === 'cats') return removeTopic();
+  if (draft.kind === 'shops') return removeShop();
   const { kind, id } = draft, idx = state[kind].findIndex(x => x.id === id), old = state[kind][idx];
   if (idx < 0) { sheet.close(); return render(); }   // inzwischen auf einem anderen Gerät gelöscht
   if (!commit(s => s[kind].splice(idx, 1))) return;
@@ -653,10 +702,13 @@ const actions = {
   cat: v => { ui.cat = v; const x = $('main .chips').scrollLeft; render(); $('main .chips').scrollLeft = x; },
   pcat: v => { draft.cat = v; const x = $('#pcats .chips').scrollLeft; drawPicker(); $('#pcats .chips').scrollLeft = x; },
   pick: (_, id) => { const { de, en, cents } = byId('treatments', id); draft.items.push({ tid: id, de, en, txt: centsToInput(cents, lang) }); $('#err').textContent = ''; drawPicked(); sheet.querySelector('.sh-body').scrollTo({ top: 0, behavior: 'smooth' }); },
-  pay: v => { draft.pay = v; $('#err').textContent = ''; drawPay(); $(`#pay [data-v=${v}]`).focus(); },
+  pay: v => { draft.pay = v; $('#err').textContent = ''; drawPay(); $(`#pay [data-v="${v}"]`).focus(); },
   unpick: v => { draft.items.splice(+v, 1); drawPicked(); },
   amount: v => { $('#fAmount').value = centsToInput(+v, lang); draft.touched.add('fAmount'); },
   'add-income': () => incomeForm(), 'add-expenses': () => expenseForm(), 'add-treatment': v => treatmentForm(null, v), 'add-topic': () => topicForm(), 'edit-topic': (_, id) => topicForm(catOf(id)),
+  shops: () => shopsSheet(), 'edit-shop': (_, id) => shopForm(id && byId('shops', id)),
+  shop: (_, id) => { const s = byId('shops', id); if (!s) return; ['fVendor', 'fCat'].forEach(k => { draft.touched.add(k); $('#' + k).classList.remove('auto'); }); useShop(s); },
+  'shop-save': () => { const name = $('#fVendor').value.trim(); if (commit(s => s.shops.push({ id: uid(), name, cat: $('#fCat').value, pay: draft.pay }))) { drawShops(); toast(t('saved')); } },
   closing: v => closingForm(v), export: () => exportForm(),
   'export-profile': () => { const p = draft.p; if (Object.keys(p).length && !commit(s => Object.assign(s.profile, p))) return; render(); exportForm('month', today()); },
   xmode: v => { draft.mode = v; drawExport(); }, xmove: v => { draft.anchor = +v ? shift(draft.mode, draft.anchor, +v) : today(); drawExport(); },
@@ -689,6 +741,7 @@ document.addEventListener('input', e => {
   if (el.id === 'pq') { draft.q = el.value; $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
   if (el.dataset.item) { draft.items[+el.dataset.item].txt = el.value; drawTotal(); }
   if (draft?.kind === 'closings') drawClosing();
+  if (el.id === 'fVendor') drawShops();
   if (el.dataset.keep) draft[el.dataset.keep] = el.value;
   if (el.dataset.p) draft.p[el.dataset.p] = el.value;
   if ($('#err')) $('#err').textContent = '';
