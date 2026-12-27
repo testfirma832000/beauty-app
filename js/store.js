@@ -1,13 +1,15 @@
 // Speicher auf dem Gerät: Einträge in localStorage, Belege (Bilder/PDF) in IndexedDB.
 import { SEED_CATEGORIES, seedTreatments } from './data.js';
 import { isDate } from './util.js';
+import { stamp } from './merge.js';
 
 export const KEY = 'beautybook-state';
 export const PREFS = 'beautybook-prefs';
 
 const fresh = () => ({
   v: 1,
-  profile: { name: '', company: '', street: '', city: '', photo: '' },
+  profile: { name: '', company: '', street: '', city: '', photo: '', m: 0 },
+  deleted: {},
   cats: structuredClone(SEED_CATEGORIES),
   treatments: seedTreatments(),
   income: [],
@@ -24,7 +26,9 @@ export function validate(s) {
     && s.cats.every(c => isObj(c) && typeof c.id === 'string' && typeof c.de === 'string')
     && s.treatments.every(t => isObj(t) && typeof t.id === 'string' && typeof t.de === 'string' && Number.isSafeInteger(t.cents))
     && s.income.every(e => okEntry(e) && Array.isArray(e.items) && e.items.every(i => isObj(i) && Number.isSafeInteger(i.cents)))
-    && s.expenses.every(okEntry);
+    && s.expenses.every(e => okEntry(e) && (e.receipt == null || (isObj(e.receipt) && typeof e.receipt.id === 'string')))
+    && ['name', 'company', 'street', 'city', 'photo'].every(k => typeof s.profile[k] === 'string')
+    && (s.deleted === undefined || (isObj(s.deleted) && Object.values(s.deleted).every(Number.isFinite)));
   if (!ok) throw new Error('invalid');
   return s;
 }
@@ -32,7 +36,12 @@ export function validate(s) {
 export function load() {
   const raw = localStorage.getItem(KEY);
   if (!raw) return { state: fresh(), healthy: true };
-  try { return { state: validate(JSON.parse(raw)), healthy: true }; }
+  try {
+    const state = validate(JSON.parse(raw));
+    // Daten aus der Zeit vor dem Abgleich: Abweichungen von der Start-Preisliste als Änderung vermerken
+    if (!state.deleted) stamp(fresh(), state, 1);
+    return { state, healthy: true };
+  }
   catch {
     // Beschädigte Daten nicht überschreiben, sondern beiseitelegen
     localStorage.setItem(KEY + '-defekt-' + Date.now(), raw);

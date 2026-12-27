@@ -2,6 +2,8 @@ import { t, lang, setLang, locale } from './i18n.js';
 import { EXPENSE_CATS } from './data.js';
 import { uid, esc, parseMoney, centsToInput, today, addDays, isDate, toDate, range, shift, buckets, isoWeek, inRange, sum } from './util.js';
 import * as store from './store.js';
+import { stamp } from './merge.js';
+import * as cloud from './sync.js';
 import { readReceipt, shrinkImage, pdfImages } from './receipt.js';
 
 const $ = s => document.querySelector(s);
@@ -23,7 +25,8 @@ function savePrefs() { try { localStorage.setItem(store.PREFS, JSON.stringify(pr
 function commit(change) {
   const before = structuredClone(state);
   change(state);
-  try { store.save(state); return before; }
+  stamp(before, state);
+  try { store.save(state); cloud.schedule(); return before; }
   catch { state = before; toast(t('errStore')); return null; }
 }
 
@@ -44,6 +47,7 @@ const I = {
   treatments: '<path d="M12 3c1 5 4 8 9 9-5 1-8 4-9 9-1-5-4-8-9-9 5-1 8-4 9-9z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
+  cloud: '<path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 8.5a4.8 4.8 0 0 1-.5 9.5z"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
 };
 const icon = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[n]}</svg>`;
@@ -64,10 +68,42 @@ function applyTheme() {
 
 function render() {
   document.documentElement.lang = lang;
-  $('#top').innerHTML = `<h1>${t(ui.tab)}</h1><button class="avatar" data-act="profile" aria-label="${t('profile')}">${avatar()}</button>`;
+  $('#top').innerHTML = `<h1>${t(ui.tab)}</h1><span class="grow"></span><button class="icon cloud" id="cloud" data-act="sync" hidden>${icon('cloud')}<i></i></button><button class="avatar" data-act="profile" aria-label="${t('profile')}">${avatar()}</button>`;
   $('#nav').innerHTML = `<div class="brand"><img src="icons/icon.svg" width="32" height="32" alt="">Beauty Book</div>` + ['overview', 'income', 'expenses', 'treatments'].map(k =>
     `<button data-act="tab" data-v="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${t(k)}</span></button>`).join('');
+  drawCloud();
   main.innerHTML = { overview, income: () => ledger('income'), expenses: () => ledger('expenses'), treatments }[ui.tab]();
+}
+
+function cloudText() {
+  const s = cloud.status;
+  if (s.state === 'error') return t('e_' + s.error);
+  return t('s_' + s.state) + (s.state === 'ok' ? ` · ${new Date(s.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })}` : '');
+}
+function drawCloud() {
+  const b = $('#cloud'), line = $('#syncState');
+  b.hidden = !cloud.connected();
+  b.dataset.state = cloud.status.state;
+  b.setAttribute('aria-label', `${t('sync')}: ${cloudText()}`);
+  if (line) { line.textContent = cloudText(); line.classList.toggle('err', cloud.status.state === 'error'); }
+}
+function syncBox() {
+  if (cloud.connected()) return `<p class="small dim">${t('syncWith')} <b>${esc(cloud.repoName())}</b></p><p id="syncState" role="status">${esc(cloudText())}</p>
+    <div class="actions"><button class="btn" type="button" data-act="sync">${t('syncNow')}</button><button class="btn danger" type="button" data-act="sync-off">${t('syncOff')}</button></div>`;
+  const steps = t('syncSteps').split('|').map(s => `<li>${esc(s).replace(/github\.com\/[\w/-]+/g, u => `<a href="https://${u}" target="_blank" rel="noopener">${u}</a>`)}</li>`).join('');
+  return `<p class="small dim">${t('syncIntro')}</p><details><summary>${t('syncHow')}</summary><ol class="steps">${steps}</ol></details>
+    ${field(t('syncRepo'), input('sRepo', draft.sRepo ?? '', 'data-keep="sRepo" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="off"'))}
+    ${field(t('syncToken'), input('sToken', draft.sToken ?? '', 'type="password" data-keep="sToken" autocomplete="off"'))}
+    <p class="small dim">${t('syncTokenHint')}</p><p class="err" id="sErr" role="alert"></p><div class="actions"><button class="btn" type="button" data-act="sync-on">${t('syncOn')}</button></div>`;
+}
+async function connectSync(btn) {
+  const repo = cloud.parseRepo($('#sRepo').value), token = $('#sToken').value.trim();
+  const say = k => { const e = $('#sErr'); if (e) e.textContent = k ? t(k) : ''; };
+  if (!repo) return say('e_repo');
+  if (!token) return say('e_notoken');
+  say(''); btn.disabled = true;
+  try { await cloud.connect(repo, token); } catch (e) { btn.disabled = false; return say('e_' + (e.code || 'server')); }
+  if (draft?.kind === 'profile') { delete draft.sToken; $('#syncBox').innerHTML = syncBox(); }
 }
 
 const fab = (...acts) => `<div class="fabs">${acts.map(([act, label], i) =>
@@ -290,20 +326,21 @@ function treatmentForm(x) {
 
 const segRow = (label, act, opts, cur) => `<div><p class="dim" style="margin-bottom:4px">${label}</p><div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div></div>`;
 function profileForm() {
-  const p = draft?.kind === 'profile' ? draft.p : { ...state.profile };
-  draft = { kind: 'profile', p };
+  draft = draft?.kind === 'profile' ? draft : { kind: 'profile', p: { ...state.profile } };
+  const { p } = draft;
   openSheet(t('profile'), `<div class="me"><span class="avatar" id="pa">${avatar()}</span><div class="actions">${fileBtn(t('photo'), 'cam', 'data-file="photo" accept="image/*"')}${state.profile.photo ? `<button class="btn danger" type="button" data-act="drop-photo">${t('remove')}</button>` : ''}</div></div>
     ${[['name', 'name'], ['company', 'organization'], ['street', 'address-line1'], ['city', 'address-level2']].map(([k, ac]) => field(t(k), input('p-' + k, p[k], `data-p="${k}" autocomplete="${ac}" maxlength="120"`))).join('')}${errBox}
-    <p class="small dim">${t('privacy')}</p>
+    <p class="small dim">${t(cloud.connected() ? 'privacySync' : 'privacy')}</p>
     <h2>${t('look')}</h2>${segRow(t('theme'), 'theme', ['auto', 'light', 'dark'].map(k => [k, t(k)]), prefs.theme)}${segRow(t('language'), 'lang', [['de', 'Deutsch'], ['en', 'English']], prefs.lang)}
-    <h2>${t('data')}</h2><p class="small dim">${t('dataHint')}</p><div class="actions"><button class="btn" type="button" data-act="backup">${t('backup')}</button>${fileBtn(t('restore'), 'file', 'data-file="restore" accept=".json,application/json"')}<button class="btn" type="button" data-act="csv">${t('csv')}</button></div>`);
+    <h2>${t('sync')}</h2><div class="stack" id="syncBox">${syncBox()}</div>
+    <h2>${t('data')}</h2><p class="small dim">${t(cloud.connected() ? 'dataSync' : 'dataHint')}</p><div class="actions"><button class="btn" type="button" data-act="backup">${t('backup')}</button>${fileBtn(t('restore'), 'file', 'data-file="restore" accept=".json,application/json"')}<button class="btn" type="button" data-act="csv">${t('csv')}</button></div>`);
 }
 
 // ---------- Speichern ----------
 async function saveSheet(btn) {
   const d = draft;
   if (d.kind === 'profile') {
-    if (commit(s => Object.assign(s.profile, d.p, { photo: s.profile.photo }))) done(t('saved'));
+    if (commit(s => Object.assign(s.profile, d.p, { photo: s.profile.photo, m: s.profile.m }))) done(t('saved'));
     return;
   }
   if (d.kind === 'treatments') {
@@ -347,6 +384,7 @@ function done(msg) { sheet.close(); render(); toast(msg); navigator.storage?.per
 
 function removeEntry() {
   const { kind, id } = draft, idx = state[kind].findIndex(x => x.id === id), old = state[kind][idx];
+  if (idx < 0) { sheet.close(); return render(); }   // inzwischen auf einem anderen Gerät gelöscht
   if (!commit(s => s[kind].splice(idx, 1))) return;
   sheet.close(); render();
   toast(t('deleted'), () => { if (commit(s => s[kind].splice(idx, 0, old))) render(); });
@@ -438,6 +476,8 @@ const actions = {
   'drop-photo': () => { if (commit(s => { s.profile.photo = ''; })) { render(); profileForm(); } },
   theme: v => { prefs.theme = v; savePrefs(); applyTheme(); profileForm(); },
   lang: v => { prefs.lang = v; setLang(v); savePrefs(); render(); profileForm(); },
+  sync: async () => { if (!await cloud.sync() && cloud.status.state !== 'busy') toast(cloudText()); else if (!sheet.open) toast(cloudText()); },
+  'sync-on': (_, __, b) => connectSync(b), 'sync-off': () => { cloud.disconnect(); $('#syncBox').innerHTML = syncBox(); },
   backup: () => backup().catch(() => fail(t('errStore'))), csv,
 };
 document.addEventListener('click', e => {
@@ -454,6 +494,7 @@ document.addEventListener('input', e => {
   if (el.id === 'q') { ui.q = el.value; $('#tlist').innerHTML = treatmentList(ui.q, ui.cat, 'edit-treatment'); }
   if (el.id === 'pq') { draft.q = el.value; $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
   if (el.dataset.item) { draft.items[+el.dataset.item].txt = el.value; drawTotal(); }
+  if (el.dataset.keep) draft[el.dataset.keep] = el.value;
   if (el.dataset.p) draft.p[el.dataset.p] = el.value;
   if ($('#err')) $('#err').textContent = '';
   if (draft?.touched) { draft.touched.add(el.id); el.classList.remove('auto'); }
@@ -471,15 +512,34 @@ document.addEventListener('change', async e => {
     catch { fail(t('badFile')); }
   }
 });
-sheet.addEventListener('close', () => { draft = null; sheet.innerHTML = ''; });
+let stale = false;
+sheet.addEventListener('close', () => { draft = null; sheet.innerHTML = ''; if (stale) { stale = false; render(); } });
 viewer.addEventListener('close', () => { viewer.innerHTML = ''; viewer.file = null; });
 matchMedia('(prefers-color-scheme:dark)').addEventListener('change', applyTheme);
 // In einem zweiten Fenster geändert
 addEventListener('storage', e => { if (e.key === store.KEY && e.newValue) { state = store.load().state; if (!sheet.open) render(); } });
 
 // ---------- Start ----------
+cloud.init({
+  get: () => state,
+  set: next => {
+    try { store.save(next); } catch { return false; }
+    state = next;
+    // Während der Eingabe nichts unter den Fingern austauschen
+    if (sheet.open || document.activeElement?.id === 'q') stale = true; else render();
+    return true;
+  },
+  changed: drawCloud,
+});
 applyTheme();
 render();
+// Kurz nach dem Start abgleichen
+cloud.schedule(300);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') cloud.flush();
+  else if (Date.now() - cloud.status.at > 20000) cloud.schedule(200);
+});
+addEventListener('online', () => cloud.schedule(500));
 if (!healthy) toast(t('broken'));
 // Belege ohne zugehörige Ausgabe entfernen. Nur wenn die Daten sicher gelesen wurden.
 if (healthy && localStorage.getItem(store.KEY)) {
