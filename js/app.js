@@ -103,7 +103,7 @@ async function connectSync(btn) {
   if (!token) return say('e_notoken');
   say(''); btn.disabled = true;
   try { await cloud.connect(repo, token); } catch (e) { btn.disabled = false; return say('e_' + (e.code || 'server')); }
-  if (draft?.kind === 'profile') { delete draft.sToken; $('#syncBox').innerHTML = syncBox(); }
+  if (draft?.kind === 'profile') { delete draft.sToken; profileForm(); $('#syncBox').scrollIntoView({ block: 'center' }); }
 }
 
 const fab = (...acts) => `<div class="fabs">${acts.map(([act, label], i) =>
@@ -326,8 +326,8 @@ function treatmentForm(x) {
 
 const segRow = (label, act, opts, cur) => `<div><p class="dim" style="margin-bottom:4px">${label}</p><div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div></div>`;
 function profileForm() {
-  draft = draft?.kind === 'profile' ? draft : { kind: 'profile', p: { ...state.profile } };
-  const { p } = draft;
+  draft = draft?.kind === 'profile' ? draft : { kind: 'profile', p: {} };   // p enthält nur, was von Hand geändert wurde
+  const p = { ...state.profile, ...draft.p };
   openSheet(t('profile'), `<div class="me"><span class="avatar" id="pa">${avatar()}</span><div class="actions">${fileBtn(t('photo'), 'cam', 'data-file="photo" accept="image/*"')}${state.profile.photo ? `<button class="btn danger" type="button" data-act="drop-photo">${t('remove')}</button>` : ''}</div></div>
     ${[['name', 'name'], ['company', 'organization'], ['street', 'address-line1'], ['city', 'address-level2']].map(([k, ac]) => field(t(k), input('p-' + k, p[k], `data-p="${k}" autocomplete="${ac}" maxlength="120"`))).join('')}${errBox}
     <p class="small dim">${t(cloud.connected() ? 'privacySync' : 'privacy')}</p>
@@ -340,7 +340,7 @@ function profileForm() {
 async function saveSheet(btn) {
   const d = draft;
   if (d.kind === 'profile') {
-    if (commit(s => Object.assign(s.profile, d.p, { photo: s.profile.photo, m: s.profile.m }))) done(t('saved'));
+    if (commit(s => Object.assign(s.profile, d.p))) done(t('saved'));
     return;
   }
   if (d.kind === 'treatments') {
@@ -477,7 +477,7 @@ const actions = {
   theme: v => { prefs.theme = v; savePrefs(); applyTheme(); profileForm(); },
   lang: v => { prefs.lang = v; setLang(v); savePrefs(); render(); profileForm(); },
   sync: async () => { if (!await cloud.sync() && cloud.status.state !== 'busy') toast(cloudText()); else if (!sheet.open) toast(cloudText()); },
-  'sync-on': (_, __, b) => connectSync(b), 'sync-off': () => { cloud.disconnect(); $('#syncBox').innerHTML = syncBox(); },
+  'sync-on': (_, __, b) => connectSync(b), 'sync-off': () => { cloud.disconnect(); profileForm(); $('#syncBox').scrollIntoView({ block: 'center' }); },
   backup: () => backup().catch(() => fail(t('errStore'))), csv,
 };
 document.addEventListener('click', e => {
