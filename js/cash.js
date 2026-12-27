@@ -16,9 +16,10 @@ export function lastEnd(state, date) {
   const prev = state.closings.filter(c => c.date < date).sort((a, b) => b.date.localeCompare(a.date))[0];
   return prev ? closingSums(prev).end : null;
 }
+const should = c => c.start + (c.deposited || 0) + c.cashIn - c.cashOut;
 export const closingSums = c => ({
-  expected: c.start + c.cashIn - c.cashOut,
-  diff: c.counted - (c.start + c.cashIn - c.cashOut),
+  expected: should(c),
+  diff: c.counted - should(c),
   end: c.counted - c.withdrawn,
   ppNet: c.ppIn - c.ppOut,
   ppDiff: c.ppCounted == null ? null : c.ppCounted - (c.ppIn - c.ppOut),
@@ -34,8 +35,9 @@ export function cashDays(state, r) {
 }
 
 // Barentnahmen aus den Abschlüssen. Sie mindern die Kasse, sind aber keine Ausgabe und ändern den Gewinn nicht.
-export const takings = (state, r) => state.closings.filter(c => c.withdrawn > 0 && c.date >= r.start && c.date <= r.end)
-  .map(c => ({ date: c.date, cents: c.withdrawn, note: c.note ?? '' })).sort((a, b) => a.date.localeCompare(b.date));
+const moved = key => (state, r) => state.closings.filter(c => c[key] > 0 && c.date >= r.start && c.date <= r.end)
+  .map(c => ({ date: c.date, cents: c[key], note: c.note ?? '' })).sort((a, b) => a.date.localeCompare(b.date));
+export const takings = moved('withdrawn'), deposits = moved('deposited');   // Einlagen sind ebenso keine Einnahme
 
 // Kassenbuch: jede Bar-Bewegung einzeln mit laufendem Bestand. Der Bestand wird ab dem ersten Eintrag mitgerechnet,
 // damit ein einzelner Tag oder Monat mit dem richtigen Anfangsbestand beginnt.
@@ -50,7 +52,7 @@ export function cashBook(state, r) {
     if (date > r.end) break;
     const { in: ins, out, closing: c } = day.get(date);
     const add = (kind, cents, entry = null) => { if (!cents) return; balance += cents; if (date >= r.start) rows.push({ date, kind, cents, entry, balance }); };
-    if (c) add('start', c.start - balance);
+    if (c) { add('start', c.start - balance); add('put', c.deposited || 0, c); }
     ins.forEach(e => add('income', e.cents, e));
     out.forEach(e => add('expense', -e.cents, e));
     if (c) { add('diff', c.counted - balance, c); add('take', -c.withdrawn, c); }

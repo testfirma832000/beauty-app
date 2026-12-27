@@ -32,7 +32,7 @@ export function validate(s) {
       && [e.vou, e.vface].every(v => v == null || (Number.isSafeInteger(v) && v >= 0)))
     && s.expenses.every(e => okEntry(e) && (e.receipt == null || (isObj(e.receipt) && typeof e.receipt.id === 'string')))
     && s.closings.every(c => isObj(c) && typeof c.id === 'string' && isDate(String(c.date))
-      && ['start', 'cashIn', 'cashOut', 'counted', 'withdrawn', 'ppIn', 'ppOut'].every(k => Number.isSafeInteger(c[k])) && (c.ppCounted == null || Number.isSafeInteger(c.ppCounted)))
+      && ['start', 'cashIn', 'cashOut', 'counted', 'withdrawn', 'ppIn', 'ppOut'].every(k => Number.isSafeInteger(c[k])) && [c.ppCounted, c.deposited].every(v => v == null || Number.isSafeInteger(v)))
     && s.shops.every(x => isObj(x) && typeof x.id === 'string' && typeof x.name === 'string')
     && ['name', 'company', 'street', 'city', 'photo'].every(k => typeof s.profile[k] === 'string')
     && (s.deleted === undefined || (isObj(s.deleted) && Object.values(s.deleted).every(Number.isFinite)));

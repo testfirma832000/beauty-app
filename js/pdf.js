@@ -49,6 +49,8 @@ export function wrap(text, max, size, bold) {
   return lines;
 }
 
+import { TONES } from './xlsx.js';
+const rgb = k => TONES[k].match(/../g).map(h => (parseInt(h, 16) / 255).toFixed(3)).join(' ');
 const PW = 841.89, PH = 595.28, M = 34, SIZE = 7.5, LEAD = 9.5, PAD = 4;
 const empty = v => v == null || v === '' || (typeof v === 'object' && 'cents' in v && v.cents == null);
 const hex = codes => '<' + codes.map(c => c.toString(16).padStart(2, '0')).join('') + '>';
@@ -76,21 +78,23 @@ export function pdf({ title, sub = [], sheets, format, page }) {
     const ws = fit(cols.map(i => s.widths[i]), min, PW - 2 * M);
     const cells = (r, bold) => cols.map((i, n) => wrap(empty(r[i]) ? '' : format(r[i]), ws[n] - 2 * PAD, SIZE, bold));
     const high = c => Math.max(...c.map(x => x.length)) * LEAD + 2 * PAD;
-    const draw = (c, { bold, fill, line }) => {
+    const draw = (c, { bold, fill, line, src }) => {
       const h = high(c); let x = M;
       if (fill) rect(M, y - h, PW - 2 * M, h, fill);
       if (line) rect(M, y, PW - 2 * M, 0.8, '0.42 0.29 0.34');
-      c.forEach((lines, n) => { lines.forEach((l, k) => put(l, right[n] ? x + ws[n] - PAD - width(l, SIZE, bold) : x + PAD, y - PAD - SIZE + 0.8 - k * LEAD, SIZE, bold)); x += ws[n]; });
+      c.forEach((lines, n) => { const tone = src?.[cols[n]]?.tone; if (tone) rect(x + 1, y - h + 1, ws[n] - 2, h - 2, rgb(tone)); lines.forEach((l, k) => put(l, right[n] ? x + ws[n] - PAD - width(l, SIZE, bold) : x + PAD, y - PAD - SIZE + 0.8 - k * LEAD, SIZE, bold)); x += ws[n]; });
       y -= h;
     };
     const head = cells(s.head, true), first = s.rows.length ? high(cells(s.rows[0])) : 0;
     const header = more => { put(encode(s.name + (more ? ' …' : '')), M, y - 11, 12, true); y -= 18; draw(head, { bold: true, fill: '0.94 0.88 0.88' }); };
-    if (y - 18 - high(head) - first - 20 < M + 14) newPage();
+    // Passt die Tabelle auf eine Seite, aber nicht mehr auf diese, dann auf einer neuen beginnen
+    const whole = 18 + high(head) + all.reduce((n, r) => n < PH ? n + high(cells(r)) : n, 0), room = y - M - 14;
+    if (room < 18 + high(head) + first + 20 || (whole > room && whole < PH - 2 * M - 14)) newPage();
     header(false);
     s.rows.forEach((r, k) => {
       const c = cells(r);
       if (y - high(c) < M + 14) { newPage(); header(true); }
-      draw(c, { fill: k % 2 ? '0.975 0.96 0.955' : '' });
+      draw(c, { src: r, fill: k % 2 ? '0.975 0.96 0.955' : '' });
     });
     if (s.total) { const c = cells(s.total, true); if (y - high(c) < M + 14) { newPage(); header(true); } draw(c, { bold: true, line: true }); }
     y -= 20;
