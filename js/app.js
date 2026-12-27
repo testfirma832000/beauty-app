@@ -138,12 +138,15 @@ function overview() {
   inc.forEach(e => e.items.forEach(i => { const k = i.tid || i.de, x = treat.get(k) ?? { n: 0, c: 0 }; x.n++; x.c += i.cents; x.name = treatName(i); treat.set(k, x); }));
   exp.forEach(e => cats.set(e.cat, (cats.get(e.cat) ?? 0) + e.cents));
   const list = (title, rows) => rows.length ? `<section class="card"><h2>${title}</h2><div class="rows">${rows.join('')}</div></section>` : '';
+  // Bar und PayPal immer zeigen, "Ohne Angabe" nur, wenn es solche Einnahmen gibt
+  const pays = [...PAY, ''].map(k => [k, inc.filter(e => (PAY.includes(e.pay) ? e.pay : '') === k)]).filter(([k, es]) => inc.length && (k || es.length));
   return `<div class="seg" role="group" aria-label="${t('period')}">${['day', 'week', 'month', 'year'].map(m => `<button data-act="mode" data-v="${m}" aria-pressed="${ui.mode === m}">${t(m)}</button>`).join('')}</div>
   ${periodNav(ui.mode, ui.anchor, 'move')}
   <div class="stack over">
     <section class="card sum ${ui.mode === 'day' ? 'wide' : ''}"><h2>${t('profit')}</h2><div class="big num">${money(a - b)}</div><small class="dim">${t('profitHint')}</small>
       <dl><div><dt class="key k-in">${t('income')}</dt><dd class="num">${money(a)}</dd></div><div><dt class="key k-out">${t('expenses')}</dt><dd class="num">${money(b)}</dd></div></dl></section>
     ${ui.mode === 'day' ? '' : chart()}
+    ${list(t('byPay'), pays.map(([k, es]) => `<div class="row flat"><span>${k ? t(k) : t('noPay')}<small>${es.length} ×</small></span><span class="num">${money(sum(es))}</span></div>`))}
     ${ui.mode === 'day' ? list(t('income'), inc.map(e => entryRow('income', e))) + list(t('expenses'), exp.map(e => entryRow('expenses', e)))
       : list(t('topTreatments'), [...treat.values()].sort((x, y) => y.c - x.c).map(x => `<div class="row flat"><span>${esc(x.name)}<small>${x.n} ×</small></span><span class="num">${money(x.c)}</span></div>`))
       + list(t('byCat'), [...cats].sort((x, y) => y[1] - x[1]).map(([k, c]) => `<div class="row flat"><span>${esc(expCat(k))}</span><span class="num">${money(c)}</span></div>`))}
