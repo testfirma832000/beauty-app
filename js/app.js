@@ -5,6 +5,7 @@ import * as store from './store.js';
 import { stamp } from './merge.js';
 import * as cloud from './sync.js';
 import { dayTotals, lastEnd, closingSums, onlineSums, isStale, cashDays, cashBook, takings, deposits, flows, FIELDS, ONLINE } from './cash.js';
+import { sales, vendors, vendorKey, customers, byMonth } from './kpi.js';
 import { vouchers, voucherId, nextNo, noTaken } from './vouchers.js';
 import { pdf } from './pdf.js';
 import { workbook, zip } from './xlsx.js';
@@ -20,7 +21,7 @@ try { prefs = JSON.parse(localStorage.getItem(store.PREFS) || '{}') || {}; } cat
 prefs = { remind: ['off', 'week', 'month'].includes(prefs.remind) ? prefs.remind : 'month', exported: String(prefs.exported ?? ''), theme: ['auto', 'light', 'dark'].includes(prefs.theme) ? prefs.theme : 'auto', lang: prefs.lang || (navigator.language?.startsWith('de') ? 'de' : 'en') };
 setLang(prefs.lang);
 
-const ui = { tab: 'overview', mode: 'day', anchor: today(), month: today(), till: today(), bucket: null, cat: '', q: '', x: { mode: 'day', anchor: today() } };
+const ui = { tab: 'overview', mode: 'day', anchor: today(), month: today(), till: today(), bucket: null, cat: '', q: '', x: { mode: 'day', anchor: today() }, k: { view: 'sales', mode: 'year', anchor: today(), q: '' } };
 let draft = null;   // geöffnetes Formular
 
 function savePrefs() { try { localStorage.setItem(store.PREFS, JSON.stringify(prefs)); } catch { /* nur Komfort */ } }
@@ -56,6 +57,7 @@ const I = {
   treatments: '<path d="M12 3c1 5 4 8 9 9-5 1-8 4-9 9-1-5-4-8-9-9 5-1 8-4 9-9z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>',
+  kpi: '<path d="M3 17l6-6 4 4 8-9M15 6h6v6"/>',
   till: '<path d="M4 11h16v9H4zM6 11l1.5-6h9L18 11M4 15.5h16M11 18h2M9.5 8h5"/>',
   xport: '<path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/>',
   left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
@@ -81,10 +83,10 @@ function applyTheme() {
 function render() {
   document.documentElement.lang = lang;
   $('#top').innerHTML = `<h1>${t(ui.tab)}</h1><span class="grow"></span><button class="icon cloud" id="cloud" data-act="sync" hidden>${icon('cloud')}<i></i></button><button class="avatar" data-act="profile" aria-label="${t('profile')}">${avatar()}</button>`;
-  $('#nav').innerHTML = `<div class="brand"><img src="icons/icon.svg" width="32" height="32" alt="">Beauty Book</div>` + ['overview', 'income', 'expenses', 'till', 'treatments', 'xport'].map(k =>
+  $('#nav').innerHTML = `<div class="brand"><img src="icons/icon.svg" width="32" height="32" alt="">Beauty Book</div>` + ['overview', 'income', 'expenses', 'till', 'kpi', 'treatments', 'xport'].map(k =>
     `<button data-act="tab" data-v="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${t(k)}</span></button>`).join('');
   drawCloud();
-  main.innerHTML = { overview, income: () => ledger('income'), expenses: () => ledger('expenses'), till, treatments, xport }[ui.tab]();
+  main.innerHTML = { overview, income: () => ledger('income'), expenses: () => ledger('expenses'), till, kpi, treatments, xport }[ui.tab]();
 }
 
 function cloudText() {
@@ -141,7 +143,7 @@ const voucherNo = e => e.vgid ? vouchers(state).find(v => v.gid === e.vgid)?.no 
 function entryRow(kind, e, showDate) {
   const inc = kind === 'income';
   const title = inc ? e.items.map(itemName).join(', ') : (e.vendor || expCat(e.cat));
-  const sub = [showDate && dayLabel(e.date), !inc && e.vendor && expCat(e.cat), payName(e.pay), e.vou && `${t('voucher')}${voucherNo(e) && ` ${t('vNo')} ${voucherNo(e)}`} ${money(e.vou)}`, e.vface > e.vou && `${t('vLeft')} ${money(e.vface - e.vou)}`, e.tip && `${t('tip')} ${money(e.tip)} (${tipIn(e) ? payName(e.tipTo) : t('tipShort')})`, inc && e.kid && `${t('customer')} ${e.kid}`, e.note, e.receipt && t('hasReceipt')].filter(Boolean).join(' · ');
+  const sub = [showDate && (e.date.slice(0, 4) === today().slice(0, 4) ? dayLabel(e.date) : shortDate(e.date)), !inc && e.vendor && expCat(e.cat), payName(e.pay), e.vou && `${t('voucher')}${voucherNo(e) && ` ${t('vNo')} ${voucherNo(e)}`} ${money(e.vou)}`, e.vface > e.vou && `${t('vLeft')} ${money(e.vface - e.vou)}`, e.tip && `${t('tip')} ${money(e.tip)} (${tipIn(e) ? payName(e.tipTo) : t('tipShort')})`, inc && e.kid && `${t('customer')} ${e.kid}`, e.note, e.receipt && t('hasReceipt')].filter(Boolean).join(' · ');
   return `<button class="row" data-act="edit-${kind}" data-id="${esc(e.id)}"><span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="num">${inc ? '' : '−'}${money(e.cents + (inc ? tipIn(e) : 0))}</span></button>`;
 }
 
@@ -149,9 +151,7 @@ function entryRow(kind, e, showDate) {
 function overview() {
   const r = range(ui.mode, ui.anchor), real = inRange(state.income, r), inc = flows(real), exp = inRange(state.expenses, r);
   const a = sum(inc), b = sum(exp);
-  const took = sum(takings(state, r)), gave = sum(deposits(state, r)), treat = new Map(), cats = new Map();
-  inc.forEach(e => e.items.forEach(i => { const k = i.isTip ? 'tip' : i.voucher ? 'voucher' : i.tid || i.de, x = treat.get(k) ?? { n: 0, c: 0 }; x.n++; x.c += i.cents; x.name = i.isTip ? t('tip') : i.voucher ? t('voucher') : treatName(i); treat.set(k, x); }));
-  exp.forEach(e => cats.set(e.cat, (cats.get(e.cat) ?? 0) + e.cents));
+  const took = sum(takings(state, r)), gave = sum(deposits(state, r));
   const list = (title, rows) => rows.length ? `<section class="card"><h2>${title}</h2><div class="rows">${rows.join('')}</div></section>` : '';
   // Bar und PayPal immer zeigen, "Ohne Angabe" nur, wenn es solche Einnahmen gibt
   const pays = [...PAY, ''].map(k => [k, inc.filter(e => (PAY_IN.includes(e.pay) ? e.pay : '') === k)]).filter(([k, es]) => inc.length && (k || es.length));
@@ -164,11 +164,73 @@ function overview() {
     ${ui.mode === 'day' ? '' : chart()}
     ${list(t('byPay'), pays.map(([k, es]) => `<div class="row flat"><span>${k ? t(k) : t('noPay')}<small>${es.filter(e => !e.isTip).length} ×</small></span><span class="num">${money(sum(es))}</span></div>`))}
     ${used.length ? list(t('vUsed'), [`<div class="row flat"><span>${used.length} ×<small>${t('vNote')}</small></span><span class="num">${money(usedSum)}</span></div>`]) : ''}
-    ${ui.mode === 'day' ? list(t('income'), real.map(e => entryRow('income', e))) + list(t('expenses'), exp.map(e => entryRow('expenses', e))) + list(t('privat'), [...takings(state, r), ...deposits(state, r)].map(moveRow))
-      : list(t('topTreatments'), [...treat.values()].sort((x, y) => y.c - x.c).map(x => `<div class="row flat"><span>${esc(x.name)}<small>${x.n} ×</small></span><span class="num">${money(x.c)}</span></div>`))
-      + list(t('byCat'), [...cats].sort((x, y) => y[1] - x[1]).map(([k, c]) => `<div class="row flat"><span>${esc(expCat(k))}</span><span class="num">${money(c)}</span></div>`))}
+    ${ui.mode === 'day' ? list(t('income'), real.map(e => entryRow('income', e))) + list(t('expenses'), exp.map(e => entryRow('expenses', e))) + list(t('privat'), [...takings(state, r), ...deposits(state, r)].map(moveRow)) : ''}
     ${inc.length + exp.length || took || gave ? '' : `<p class="empty wide">${t('noEntries')}</p>`}
   </div><p class="tools"><button class="btn" data-act="export">${icon('xport')}${t('export')}</button></p>${fab(['add-expenses', 'addExpense'], ['add-income', 'addIncome'])}`;
+}
+
+// ---------- KPIs: Verkauf, Einkauf, Kunden ----------
+const krange = () => ui.k.mode === 'all' ? ALL : range(ui.k.mode, ui.k.anchor);
+const tiles = list => `<section class="card tiles">${list.map(([l, v]) => `<div><small class="dim">${l}</small><b class="num">${v}</b></div>`).join('')}</section>`;
+// Zeile mit Balken: Länge im Verhältnis zum größten Wert der Liste
+const barRow = (act, id, name, sub, cents, max, tone) => `<button class="row bar" data-act="${act}" data-id="${esc(id)}"><span>${esc(name)}<small>${esc(sub)}</small><i style="width:${Math.max(1, Math.round(100 * cents / (max || 1)))}%;background:var(--${tone})"></i></span><span class="num">${money(cents)}</span></button>`;
+const topRows = (rows, n = 10) => `<div class="rows">${rows.slice(0, n).join('')}</div>${rows.length > n ? `<details><summary>${t('kp_more')} (${rows.length})</summary><div class="rows">${rows.slice(n).join('')}</div></details>` : ''}`;
+const plain = (l, v, small) => `<div class="row flat"><span>${esc(l)}${small ? `<small>${esc(small)}</small>` : ''}</span><span class="num">${v}</span></div>`;
+const share = (c, all) => `${new Intl.NumberFormat(locale(), { maximumFractionDigits: all && c / all < .1 ? 1 : 0 }).format(all ? 100 * c / all : 0)} %`;
+const avg = (c, n) => n ? money(Math.round(c / n)) : '–';
+const visitsText = n => `${n} ${t(n === 1 ? 'kp_visit' : 'kp_visits')}`;
+function kpi() {
+  const { view, mode, anchor } = ui.k, seg = (label, act, opts, cur) => `<div class="seg" role="group" aria-label="${label}">${opts.map(([k, l]) => `<button type="button" data-act="${act}" data-v="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}</div>`;
+  return `<div class="stack">${seg(t('kp_view'), 'kview', ['sales', 'buy', 'cust'].map(k => [k, t('kp_' + k)]), view)}
+    <div class="chips">${['month', 'year', 'all'].map(m => `<button class="chip" data-act="kmode" data-v="${m}" aria-pressed="${mode === m}">${t(m === 'all' ? 'everything' : m)}</button>`).join('')}</div></div>
+    ${mode === 'all' ? '<div style="height:12px"></div>' : periodNav(mode, anchor, 'kmove')}<div class="stack">${{ sales: kpiSales, buy: kpiBuy, cust: kpiCust }[view](krange())}</div>`;
+}
+function kpiSales(r) {
+  const inc = inRange(state.income, r), { treatments: list, vouchers: vou } = sales(inc), all = sum(list), n = list.reduce((a, x) => a + x.n, 0);
+  if (!inc.length) return `<p class="empty">${t('noIncome')}</p>`;
+  return tiles([[t('income'), money(sum(flows(inc)))], [t('kp_count'), n], [t('vouchers'), vou?.n ?? 0]])
+    + `<section class="card"><h2>${t('kp_sold')}</h2><p class="small dim">${t('kp_soldHint')}</p>${topRows([...list.map(x => barRow('kitem', x.key, treatName(x.item), `${x.n} × · ${share(x.cents, all)}`, x.cents, list[0].cents, 'in')), ...(vou ? [plain(t('x_soldV'), money(vou.cents), `${vou.n} ×`)] : [])])}</section>`;
+}
+function kpiBuy(r) {
+  const exp = inRange(state.expenses, r), list = vendors(exp), all = sum(exp), cats = new Map();
+  if (!exp.length) return `<p class="empty">${t('noExpenses')}</p>`;
+  exp.forEach(e => { const x = cats.get(e.cat) ?? { n: 0, c: 0 }; x.n++; x.c += e.cents; cats.set(e.cat, x); });
+  return tiles([[t('expenses'), money(all)], [t('kp_purch'), exp.length], [t('kp_avgP'), avg(all, exp.length)]])
+    + `<section class="card"><h2>${t('kp_from')}</h2><p class="small dim">${t('kp_fromHint')}</p>${topRows(list.map(x => barRow('kvendor', x.key, x.name || t('kp_noVendor'), `${x.n} × · ${share(x.cents, all)}`, x.cents, list[0].cents, 'out')))}</section>`
+    + `<section class="card"><h2>${t('byCat')}</h2><div class="rows">${[...cats].sort((a, b) => b[1].c - a[1].c).map(([k, x]) => plain(expCat(k), money(x.c), `${x.n} × · ${share(x.c, all)}`)).join('')}</div></section>`;
+}
+function custRows(r) {
+  const list = customers(inRange(state.income, r)), q = ui.k.q.trim(), rows = list.filter(c => String(c.kid).startsWith(q)), max = list[0]?.visits;
+  if (!rows.length) return `<p class="dim">${t('kp_none')}</p>`;
+  return topRows(rows.map(c => `<button class="row bar" data-act="kcust" data-id="${c.kid}"><span>${t('kp_cu')} ${c.kid}<small>${visitsText(c.visits)} · ${t('kp_last')} ${shortDate(c.last)}</small><i style="width:${Math.round(100 * c.visits / max)}%;background:var(--accent)"></i></span><span class="num">${money(c.cents)}</span></button>`), q ? 50 : 10);
+}
+function kpiCust(r) {
+  const inc = inRange(state.income, r), list = customers(inc), none = inc.filter(e => !e.kid).length;
+  return tiles([[t('kp_cust'), list.length], [t('kp_visits'), list.reduce((n, c) => n + c.visits, 0)], [t('kp_again'), list.filter(c => c.visits > 1).length]])
+    + `<section class="card"><h2>${t('kp_who')}</h2><input class="inp" type="search" id="kq" inputmode="numeric" value="${esc(ui.k.q)}" placeholder="${t('kp_search')}" aria-label="${t('kp_search')}" style="margin:8px 0"><div id="klist">${custRows(r)}</div>${none ? `<p class="small dim" style="margin-top:12px">${t('kp_noId')} ${none}</p>` : ''}</section>`;
+}
+const newest = (a, b) => b.date.localeCompare(a.date);
+// Eine Behandlung: Verlauf nach Monaten im gewählten Zeitraum
+function itemSheet(key) {
+  const x = sales(inRange(state.income, krange())).treatments.find(g => g.key === key);
+  if (!x) return;
+  openSheet(esc(treatName(x.item)), `${tiles([[t('x_count'), `${x.n} ×`], [t('x_value'), money(x.cents)]])}<div class="card"><h2>${t('kp_months')}</h2><div class="rows">${byMonth(x.list).map(m => plain(fmt(`${m.key}-01`, { month: 'long', year: 'numeric' }), money(m.cents), `${m.n} ×`)).join('')}</div></div>`, { save: false });
+}
+// Ein Geschäft: wofür und jeder Einkauf im gewählten Zeitraum
+function vendorSheet(key) {
+  const list = inRange(state.expenses, krange()).filter(e => vendorKey(e) === key).sort(newest);
+  if (!list.length) return;
+  openSheet(esc(list.at(-1).vendor?.trim() || t('kp_noVendor')), `${tiles([[t('total'), money(sum(list))], [t('kp_purch'), list.length], [t('kp_avgP'), avg(sum(list), list.length)]])}<div class="card"><h2>${t('kp_hist')}</h2><div class="rows">${list.map(e => entryRow('expenses', e, true)).join('')}</div></div>`, { save: false });
+}
+// Ein Kunde: immer die ganze Geschichte, unabhängig vom gewählten Zeitraum
+function customerSheet(id) {
+  const list = state.income.filter(e => String(e.kid) === id).sort(newest), c = customers(list)[0];
+  if (!c) return;
+  const { treatments: fav } = sales(list), open = vouchers(state).filter(v => String(v.kid) === id && v.left > 0);
+  openSheet(`${t('kp_cu')} ${c.kid}`, `${tiles([[t('kp_visits'), c.visits], [t('kp_paid'), money(c.cents)], [t('kp_avgV'), avg(c.cents, c.visits)]])}
+    <div class="card rows">${plain(t('kp_first'), shortDate(c.first))}${plain(t('kp_lastL'), shortDate(c.last))}${open.length ? plain(t('kp_openV'), money(leftOf(open)), open.map(v => `${t('vNo')} ${v.no}`).join(', ')) : ''}</div>
+    ${fav.length ? `<div class="card"><h2>${t('kp_fav')}</h2>${topRows([...fav].sort((a, b) => b.n - a.n || b.cents - a.cents).map(x => plain(treatName(x.item), `${x.n} ×`)), 5)}</div>` : ''}
+    <div class="card"><h2>${t('kp_hist')}</h2><div class="rows">${list.map(e => entryRow('income', e, true)).join('')}</div></div>`, { save: false });
 }
 
 // ---------- Kasse: Tagesabschluss und Abschlüsse des Monats ----------
@@ -942,6 +1004,8 @@ const actions = {
   tab: v => { ui.tab = v; ui.q = ''; ui.cat = ''; render(); scrollTo(0, 0); },
   mode: v => { ui.mode = v; ui.bucket = null; render(); },
   move: v => { ui.anchor = +v ? shift(ui.mode, ui.anchor, +v) : today(); ui.bucket = null; render(); },
+  kview: v => { ui.k.view = v; ui.k.q = ''; render(); $(`[data-act=kview][data-v=${v}]`).focus(); }, kmode: v => { ui.k.mode = v; render(); $(`[data-act=kmode][data-v=${v}]`).focus(); }, kmove: v => { ui.k.anchor = +v ? shift(ui.k.mode, ui.k.anchor, +v) : today(); render(); },
+  kitem: (_, id) => itemSheet(id), kvendor: (_, id) => vendorSheet(id), kcust: (_, id) => customerSheet(id),
   tillday: v => { ui.till = +v ? shift('day', ui.till, +v) : today(); render(); }, tillmonth: v => { ui.till = +v ? shift('month', ui.till, +v) : today(); render(); },
   month: v => { ui.month = +v ? shift('month', ui.month, +v) : today(); render(); },
   bucket: v => { ui.bucket = +v; const open = $('#chart details').open; $('#chart').outerHTML = chart(); $('#chart details').open = open; $(`#chart [data-v="${v}"]`).focus(); },
@@ -1004,6 +1068,7 @@ document.addEventListener('keydown', e => {
 });
 document.addEventListener('input', e => {
   const el = e.target;
+  if (el.id === 'kq') { ui.k.q = el.value; $('#klist').innerHTML = custRows(krange()); }
   if (el.id === 'q') { ui.q = el.value; $('#tlist').innerHTML = treatmentList(ui.q, ui.cat, 'edit-treatment'); }
   if (el.id === 'pq') { draft.q = el.value; $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
   if (el.id === 'fTip') drawTip();
