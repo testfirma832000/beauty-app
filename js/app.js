@@ -380,8 +380,11 @@ function summarySheet(r, real, exp, title) {
       ...[[puts, 'puts', 'putHint'], [takes, 'takes', 'takeHint']].flatMap(([l, name, hint]) => PAY.map(k => { const x = l.filter(m => m.pay === k); return [TAG(`${t(name)} ${t(k)}`, 'cash'), x.length, M(sum(x)), t(hint)]; })),
       [TAG(t('bookEnd'), 'cash'), '', M(cashBook(state, r).end), ''],
     ] },
-    { title: t('x_byTreat'), widths: [60, 10, 16], head: [t('name'), t('x_count'), t('x_value')], rows: group(real.flatMap(e => e.items.map(i => [i.voucher ? t('x_soldV') : treatName(i), i.cents]))) },
-    { title: t('byCat'), widths: [60, 10, 16], head: [t('category'), t('x_count'), t('amount')], rows: group(exp.map(e => [expCat(e.cat), e.cents])) },
+    // Beim einzelnen Tag reichen die Listen der Einnahmen und Ausgaben
+    ...(r.start === r.end ? [] : [
+      { title: t('x_byTreat'), widths: [60, 10, 16], head: [t('name'), t('x_count'), t('x_value')], rows: group(real.flatMap(e => e.items.map(i => [i.voucher ? t('x_soldV') : treatName(i), i.cents]))) },
+      { title: t('byCat'), widths: [60, 10, 16], head: [t('category'), t('x_count'), t('amount')], rows: group(exp.map(e => [expCat(e.cat), e.cents])) },
+    ]),
   ] };
 }
 function buildExport(r, title) {
