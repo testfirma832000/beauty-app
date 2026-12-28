@@ -1,4 +1,4 @@
-// Tagesabschluss: Bewegungen eines Tages nach Zahlungsart. Beträge in Cent.
+// Tagesabschluss: Bewegungen eines Tages, getrennt nach 'cash' (Bar/Kasse) und 'paypal' (PayPal/Online-Banking). Beträge in Cent.
 // Trinkgeld, das in die Kasse oder auf PayPal geht, zählt als eigene Einnahme mit seiner eigenen Zahlungsart.
 // Trinkgeld mit tipTo 'none' wird nur notiert und nirgends mitgerechnet.
 export const flows = income => income.flatMap(e => e.tip && (e.tipTo === 'cash' || e.tipTo === 'paypal')
@@ -12,10 +12,11 @@ export function dayTotals(state, date) {
     cashIn: total(income, date, 'cash'), cashOut: total(state.expenses, date, 'cash'),
     ppIn: total(income, date, 'paypal'), ppOut: total(state.expenses, date, 'paypal'),
     put: total(deposits(state), date, 'cash'), take: total(takings(state), date, 'cash'),
+    ppPut: total(deposits(state), date, 'paypal'), ppTake: total(takings(state), date, 'paypal'),
     noPay: open(state.income) + open(state.expenses),
   };
 }
-export const FIELDS = ['cashIn', 'cashOut', 'ppIn', 'ppOut', 'put', 'take'];
+export const FIELDS = ['cashIn', 'cashOut', 'put', 'take'], ONLINE = ['ppIn', 'ppOut', 'ppPut', 'ppTake'];
 
 // Endbestand des letzten Abschlusses vor diesem Tag, sonst null
 export function lastEnd(state, date) {
@@ -27,20 +28,26 @@ export const closingSums = c => ({
   expected: should(c),
   diff: c.counted - should(c),
   end: c.counted,
-  ppNet: c.ppIn - c.ppOut,
-  ppDiff: c.ppCounted == null ? null : c.ppCounted - (c.ppIn - c.ppOut),
+});
+// PayPal/Online-Banking: verglichen wird, was an diesem Tag eingegangen ist
+export const onlineSums = c => ({
+  expected: c.ppIn + c.ppPut,
+  net: c.ppIn + c.ppPut - c.ppOut - c.ppTake,
+  diff: c.counted == null ? null : c.counted - c.ppIn - c.ppPut,
 });
 // Wurden nach dem Abschluss noch Einträge dieses Tages geändert?
-export const isStale = (state, c) => { const n = dayTotals(state, c.date); return FIELDS.some(k => n[k] !== (c[k] || 0)); };
+export const isStale = (state, c, fields = FIELDS) => { const n = dayTotals(state, c.date); return fields.some(k => n[k] !== (c[k] || 0)); };
 
-// Tage mit Bewegungen oder Abschluss im Zeitraum, neueste zuerst
+// Tage mit Bewegungen oder Abschluss im Zeitraum, neueste zuerst. cash und online sagen, ob es dort etwas gibt.
 export function cashDays(state, r) {
-  const days = new Set([...flows(state.income).filter(e => e.pay !== 'voucher'), ...state.expenses.filter(e => e.pay !== 'bank'), ...state.moves.filter(x => x.pay === 'cash'), ...state.closings]
-    .map(x => x.date).filter(d => d >= r.start && d <= r.end));
-  return [...days].sort().reverse().map(date => ({ date, closing: state.closings.find(c => c.date === date) }));
+  const days = new Map(), mark = (date, way) => { if (date >= r.start && date <= r.end) days.set(date, { ...days.get(date), [way]: true }); };
+  [...flows(state.income), ...state.expenses, ...state.moves].forEach(e => { if (e.pay !== 'voucher') mark(e.date, e.pay === 'paypal' ? 'online' : 'cash'); });
+  state.closings.forEach(c => mark(c.date, 'cash'));
+  state.online.forEach(c => mark(c.date, 'online'));
+  return [...days].sort((a, b) => b[0].localeCompare(a[0])).map(([date, has]) => ({ date, ...has }));
 }
 
-// Privatentnahmen und Privateinlagen sind eigene Einträge (Bar/Kasse oder Bank). Sie ändern den Bestand,
+// Privatentnahmen und Privateinlagen sind eigene Einträge (Bar/Kasse oder PayPal/Online-Banking). Sie ändern den Bestand,
 // sind aber weder Ausgabe noch Einnahme und ändern den Gewinn nicht.
 const moved = dir => (state, r) => state.moves.filter(x => x.dir === dir && (!r || (x.date >= r.start && x.date <= r.end))).sort((a, b) => a.date.localeCompare(b.date));
 export const takings = moved('out'), deposits = moved('in');

@@ -4,7 +4,7 @@ import { uid, esc, parseMoney, parseCustomer, centsToInput, today, addDays, isDa
 import * as store from './store.js';
 import { stamp } from './merge.js';
 import * as cloud from './sync.js';
-import { dayTotals, lastEnd, closingSums, isStale, cashDays, cashBook, takings, deposits, flows, FIELDS } from './cash.js';
+import { dayTotals, lastEnd, closingSums, onlineSums, isStale, cashDays, cashBook, takings, deposits, flows, FIELDS, ONLINE } from './cash.js';
 import { vouchers, voucherId, nextNo, noTaken } from './vouchers.js';
 import { pdf } from './pdf.js';
 import { workbook, zip } from './xlsx.js';
@@ -45,7 +45,7 @@ const itemName = i => treatName(i) + (i.voucher && i.no ? ` (${t('vNo')} ${i.no}
 const catOf = id => state.cats.find(c => c.id === id);
 const PAY = ['cash', 'paypal'];
 const PAY_IN = [...PAY, 'voucher'];
-const PAY_OUT = [...PAY, 'bank'];
+const PAY_OUT = PAY;
 const payName = p => PAY_OUT.includes(p) ? t(p) : '';
 const expCat = id => (EXPENSE_CATS[id] ?? EXPENSE_CATS.other)[lang === 'en' ? 1 : 0];
 
@@ -135,7 +135,7 @@ function periodNav(mode, anchor, act) {
 
 const tipIn = e => e.tip && PAY.includes(e.tipTo) ? e.tip : 0, tipOut = e => e.tip && !PAY.includes(e.tipTo) ? e.tip : 0;
 const tipsOf = (list, f) => list.reduce((n, e) => n + (f(e) || 0), 0);
-const moveWay = x => t(x.pay === 'bank' ? 'bankOnly' : 'cash');
+const moveWay = x => t(x.pay);
 const moveRow = x => { const out = x.dir === 'out'; return `<button class="row" data-act="edit-move" data-id="${esc(x.id)}"><span>${t(out ? 'take' : 'put')}<small>${esc([moveWay(x), t(out ? 'takeHint' : 'putHint'), x.note].filter(Boolean).join(' · '))}</small></span><span class="num dim">${out ? '−' : '+'}${money(x.cents)}</span></button>`; };
 const voucherNo = e => e.vgid ? vouchers(state).find(v => v.gid === e.vgid)?.no ?? '' : '';
 function entryRow(kind, e, showDate) {
@@ -174,59 +174,83 @@ function overview() {
 // ---------- Kasse: Tagesabschluss und Abschlüsse des Monats ----------
 function till() {
   const days = cashDays(state, range('month', ui.till)).filter(d => d.date <= today());
-  return `${periodNav('day', ui.till, 'tillday')}<div class="stack over">${closingCard(ui.till)}
-    <section class="card"><h2>${t('closings')}</h2>${periodNav('month', ui.till, 'tillmonth')}${days.length ? `<div class="rows">${days.map(closingRow).join('')}</div>` : `<p class="dim">${t('xNone')}</p>`}${bookBtn('month', ui.till)}</section></div>`;
+  return `${periodNav('day', ui.till, 'tillday')}<div class="stack over">${ui.till > today() ? `<section class="card"><h2>${t('closing')}</h2><p class="dim">${t('tillFuture')}</p></section>` : closingCard(ui.till) + onlineCard(ui.till)}
+    <section class="card wide"><h2>${t('closings')}</h2>${periodNav('month', ui.till, 'tillmonth')}${days.length ? `<div class="rows">${days.map(closingRow).join('')}</div>` : `<p class="dim">${t('xNone')}</p>`}${bookBtn('month', ui.till)}</section></div>`;
 }
 const signed = c => (c > 0 ? '+' : '') + money(c);
 const bookBtn = (mode, a) => `<div style="margin-top:16px"><p class="dim" style="margin-bottom:6px">${t('bookX')}: ${t(mode)}</p><div class="actions"><button class="btn" type="button" data-act="book" data-v="${mode}|${a}|book">${icon('xport')}Excel</button><button class="btn" type="button" data-act="book" data-v="${mode}|${a}|bookpdf">${icon('xport')}PDF</button></div></div>`;
 function closingCard(date) {
-  if (date > today()) return `<section class="card"><h2>${t('closing')}</h2><p class="dim">${t('tillFuture')}</p></section>`;
   const c = state.closings.find(x => x.date === date);
-  if (!c) return `<section class="card"><h2>${t('closing')}</h2><p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p><button class="btn primary" data-act="closing" data-v="${date}">${t('closeDay')}</button>${bookBtn('day', date)}</section>`;
+  if (!c) return `<section class="card"><h2>${t('closing')} ${t('cash')}</h2><p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p><button class="btn primary" data-act="closing" data-v="${date}">${t('closeDay')}</button>${bookBtn('day', date)}</section>`;
   const s = closingSums(c), line = (l, v) => `<div class="row flat"><span>${l}</span><span class="num">${v}</span></div>`;
-  return `<section class="card"><h2>${t('closing')}</h2>${isStale(state, c) ? `<p class="err" role="status">${t('stale')}</p>` : ''}<div class="rows">
-    ${line(t('cCount'), money(c.counted))}${line(t('cDiff'), signed(s.diff))}${line(t('pIn'), money(c.ppIn))}</div>
+  return `<section class="card"><h2>${t('closing')} ${t('cash')}</h2>${isStale(state, c) ? `<p class="err" role="status">${t('stale')}</p>` : ''}<div class="rows">
+    ${line(t('cCount'), money(c.counted))}${line(t('cDiff'), signed(s.diff))}</div>
     <button class="link" data-act="closing" data-v="${date}">${t('open')}</button>${bookBtn('day', date)}</section>`;
 }
-function closingRow({ date, closing: c }) {
-  const stale = c && isStale(state, c), diff = c && closingSums(c).diff;
-  return `<button class="row flat" data-act="closing" data-v="${date}"><span>${dayLabel(date)}<small>${t(!c ? 'notClosed' : stale ? 'staleShort' : 'closedOk')}${diff ? ` · ${t('cDiff')} ${signed(diff)}` : ''}</small></span><span class="num">${c ? money(c.counted) : icon('right')}</span></button>`;
+function onlineCard(date) {
+  const c = state.online.find(x => x.date === date), head = `<h2>${t('closing')} ${t('paypal')}</h2>`;
+  if (!c) return `<section class="card">${head}<p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p><button class="btn primary" data-act="online" data-v="${date}">${t('closeOnline')}</button></section>`;
+  const s = onlineSums(c), line = (l, v) => `<div class="row flat"><span>${l}</span><span class="num">${v}</span></div>`;
+  return `<section class="card">${head}${isStale(state, c, ONLINE) ? `<p class="err" role="status">${t('stale')}</p>` : ''}<div class="rows">
+    ${line(t('pNet'), money(s.net))}${c.counted == null ? '' : line(t('pCount'), money(c.counted)) + line(t('cDiff'), signed(s.diff))}</div>
+    <button class="link" data-act="online" data-v="${date}">${t('open')}</button></section>`;
 }
+function closingRow({ date, cash, online }) {
+  const say = (way, c, fields, diff) => `${t(way)}: ${t(!c ? 'notClosed' : isStale(state, c, fields) ? 'staleShort' : 'closedOk')}${diff ? `, ${t('cDiff')} ${signed(diff)}` : ''}`;
+  const c = state.closings.find(x => x.date === date), o = state.online.find(x => x.date === date);
+  return `<button class="row flat" data-act="tillgo" data-v="${date}"><span>${dayLabel(date)}${cash ? `<small>${say('cash', c, FIELDS, c && closingSums(c).diff)}</small>` : ''}${online ? `<small>${say('paypal', o, ONLINE, o && onlineSums(o).diff)}</small>` : ''}</span>${icon('right')}</button>`;
+}
+const closingHead = (date, c, fields, noPay) => `<p><b>${fmt(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</b>${c ? `<br><small class="dim">${t('closedAt')} ${new Date(c.at).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' })}</small>` : ''}</p>
+    ${c && isStale(state, c, fields) ? `<p class="err">${t('stale')}</p>` : ''}${noPay ? `<p class="err">${t('noPayWarn')} ${noPay}</p>` : ''}`;
 function closingForm(date) {
   const c = state.closings.find(x => x.date === date), now = dayTotals(state, date), prev = lastEnd(state, date);
   draft = { kind: 'closings', id: c?.id, date, now, prev };
   const row = (l, v) => `<div class="row flat"><span>${l}</span><span class="num">${v}</span></div>`, out = v => (v ? '−' : '') + money(v);
   const amt = (id, v, label) => field(`${label} (€)`, input(id, v == null ? '' : centsToInput(v, lang), 'inputmode="decimal" autocomplete="off"'));
-  openSheet(`${t('closing')}`, `<p><b>${fmt(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</b>${c ? `<br><small class="dim">${t('closedAt')} ${new Date(c.at).toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' })}</small>` : ''}</p>
-    ${c && isStale(state, c) ? `<p class="err">${t('stale')}</p>` : ''}${now.noPay ? `<p class="err">${t('noPayWarn')} ${now.noPay}</p>` : ''}
-    <h2>${t('cash')}</h2>${amt('kStart', c?.start ?? prev ?? 0, t('cStart'))}<p class="small dim" id="kPrev"></p>
+  openSheet(`${t('closing')} ${t('cash')}`, `${closingHead(date, c, FIELDS, now.noPay)}
+    ${amt('kStart', c?.start ?? prev ?? 0, t('cStart'))}<p class="small dim" id="kPrev"></p>
     <div class="card rows">${row(t('cIn'), money(now.cashIn))}${row(t('cOut'), out(now.cashOut))}${now.put ? row(t('put'), money(now.put)) : ''}${now.take ? row(t('take'), out(now.take)) : ''}${row(t('cExp'), '<b id="kExp"></b>')}</div>
     ${amt('kCount', c?.counted, t('cCount'))}${errBox}
     <div class="card rows">${row(t('cDiff'), '<b id="kDiff"></b>')}</div>
-    <h2>PayPal</h2><div class="card rows">${row(t('pIn'), money(now.ppIn))}${row(t('pOut'), out(now.ppOut))}${row(t('pNet'), `<b>${money(now.ppIn - now.ppOut)}</b>`)}</div>
-    ${amt('kPp', c?.ppCounted, `${t('pCount')}, ${t('optional')}`)}<div class="card rows">${row(t('cDiff'), '<b id="kPpDiff"></b>')}</div>
     ${field(`${t('note')} (${t('optional')})`, input('fNote', c?.note ?? '', 'maxlength="200"'))}`, { del: !!c });
   drawClosing();
 }
 function readClosing() {
   const v = id => $(id).value.trim(), d = draft;
   return { ...Object.fromEntries(FIELDS.map(k => [k, d.now[k]])), start: v('#kStart') ? parseMoney(v('#kStart')) : 0, counted: parseMoney(v('#kCount')),
-    withdrawn: 0, ppCounted: v('#kPp') ? parseMoney(v('#kPp')) : null };
+    withdrawn: 0 };
 }
 function drawClosing() {
   const c = readClosing(), s = closingSums(c), put = (id, ok, v, f = money) => { $(id).textContent = ok ? f(v) : '–'; };
   put('#kExp', c.start != null, s.expected);
   put('#kDiff', c.start != null && c.counted != null, s.diff, signed);
-  put('#kPpDiff', c.ppCounted != null, s.ppDiff, signed);
   $('#kPrev').textContent = draft.prev != null && c.start !== draft.prev ? `${t('startWarn')} ${money(draft.prev)}` : '';
 }
 function saveClosing() {
   const d = draft, c = readClosing();
   if (c.start == null) return fail(t('errAmount'), $('#kStart'));
   if (c.counted == null) return fail(t('errCount'), $('#kCount'));
-  if (c.ppCounted == null && $('#kPp').value.trim()) return fail(t('errAmount'), $('#kPp'));
   // Feste Kennung je Tag: zwei Geräte erzeugen so nie zwei Abschlüsse für denselben Tag
   if (commit(s => upsert(s.closings, { id: `c-${d.date}`, date: d.date, at: Date.now(), ...c, note: $('#fNote').value.trim() }))) { ui.till = d.date; done(t('saved')); }
+}
+
+function onlineForm(date) {
+  const c = state.online.find(x => x.date === date), now = dayTotals(state, date), s = onlineSums(now);
+  draft = { kind: 'online', id: c?.id, date, now };
+  const row = (l, v) => `<div class="row flat"><span>${l}</span><span class="num">${v}</span></div>`, out = v => (v ? '−' : '') + money(v);
+  openSheet(`${t('closing')} ${t('paypal')}`, `${closingHead(date, c, ONLINE, now.noPay)}
+    <div class="card rows">${row(t('income'), money(now.ppIn))}${now.ppPut ? row(t('put'), money(now.ppPut)) + row(t('pExp'), money(s.expected)) : ''}${row(t('expenses'), out(now.ppOut))}${now.ppTake ? row(t('take'), out(now.ppTake)) : ''}${row(t('pNet'), `<b id="oNet">${money(s.net)}</b>`)}</div>
+    ${field(`${t('pCount')} (€, ${t('optional')})`, input('oCount', c?.counted == null ? '' : centsToInput(c.counted, lang), 'inputmode="decimal" autocomplete="off"'))}<p class="small dim">${t('pHint')}</p>${errBox}
+    <div class="card rows">${row(t('cDiff'), '<b id="oDiff"></b>')}</div>
+    ${field(`${t('note')} (${t('optional')})`, input('fNote', c?.note ?? '', 'maxlength="200"'))}`, { del: !!c });
+  drawOnline();
+}
+const readOnline = () => { const v = $('#oCount').value.trim(); return { ...Object.fromEntries(ONLINE.map(k => [k, draft.now[k]])), counted: v ? parseMoney(v) : null }; };
+function drawOnline() { const { diff } = onlineSums(readOnline()); $('#oDiff').textContent = diff == null ? '–' : signed(diff); }
+function saveOnline() {
+  const { date } = draft, c = readOnline();
+  if (c.counted == null && $('#oCount').value.trim()) return fail(t('errAmount'), $('#oCount'));
+  if (commit(s => upsert(s.online, { id: `o-${date}`, date, at: Date.now(), ...c, note: $('#fNote').value.trim() }))) { ui.till = date; done(t('saved')); }
 }
 
 // ---------- Export ----------
@@ -239,7 +263,7 @@ function periodPicker() {
   if (mode === 'all') return '';
   if (mode === 'week') return periodNav(mode, anchor, 'xmove');
   if (mode === 'day') return field(t('chooseDay'), input('xDay', anchor, 'type="date" required'));
-  const has = ['income', 'expenses', 'closings', 'moves'].flatMap(k => state[k].map(e => +e.date.slice(0, 4))), now = +today().slice(0, 4);
+  const has = ['income', 'expenses', 'closings', 'moves', 'online'].flatMap(k => state[k].map(e => +e.date.slice(0, 4))), now = +today().slice(0, 4);
   const from = Math.min(now - 1, y, ...has), to = Math.max(now, y, ...has), years = Array.from({ length: to - from + 1 }, (_, i) => to - i);
   const year = field(t(mode === 'year' ? 'chooseYear' : 'yearL'), `<select class="inp" id="xYear">${years.map(v => `<option ${v === y ? 'selected' : ''}>${v}</option>`).join('')}</select>`);
   if (mode === 'year') return year;
@@ -247,7 +271,7 @@ function periodPicker() {
   return `<div class="two">${field(t('chooseMonth'), `<select class="inp" id="xMonth">${months.map(v => `<option value="${v}" ${v === m ? 'selected' : ''}>${fmt(`2026-${v}-01`, { month: 'long' })}</option>`).join('')}</select>`)}${year}</div>`;
 }
 function xport() {
-  const r = xrange(), inc = inRange(state.income, r), exp = inRange(state.expenses, r), clo = inRange(state.closings, r), a = sum(flows(inc)), b = sum(exp);
+  const r = xrange(), inc = inRange(state.income, r), exp = inRange(state.expenses, r), clo = [...inRange(state.closings, r), ...inRange(state.online, r)], a = sum(flows(inc)), b = sum(exp);
   const row = (l, v, small) => `<div class="row flat"><span>${l}${small ? `<small>${small}</small>` : ''}</span><span class="num">${v}</span></div>`;
   return `<div class="stack">
     <div class="seg" role="group" aria-label="${t('period')}">${['day', 'week', 'month', 'year', 'all'].map(m => `<button type="button" data-act="xmode" data-v="${m}" aria-pressed="${ui.x.mode === m}">${t(m === 'all' ? 'everything' : m)}</button>`).join('')}</div>
@@ -276,18 +300,18 @@ const TAGS = { income: x => incomeTag(x.entry), expense: () => TAG(t('outCol'), 
 function summarySheet(r, real, exp, title) {
   const inc = flows(real);
   const W = [34, 16, 16, 16, 16], used = inc.filter(e => e.vou), sold = inc.flatMap(e => e.items.filter(i => i.voucher)), takes = takings(state, r), puts = deposits(state, r), open = vouchers(state).filter(v => v.left > 0);
-  const ways = [...PAY, 'bank', ''].filter(k => k !== '' || [...inc, ...exp].some(e => !e.pay)), of = (list, k) => M(sum(list.filter(e => k ? e.pay === k : !e.pay)));
+  const ways = [...PAY, ''].filter(k => k !== '' || [...inc, ...exp].some(e => !e.pay)), of = (list, k) => M(sum(list.filter(e => k ? e.pay === k : !e.pay)));
   const line = (label, list) => [label, ...ways.map(k => of(list, k)), M(sum(list))];
   const group = (list, key) => { const m = new Map(); list.forEach(([k, c]) => { const x = m.get(k) ?? [k, 0, 0]; x[1]++; x[2] += c; m.set(k, x); }); return [...m.values()].sort((a, b) => b[2] - a[2]).map(([k, n, c]) => [k, n, M(c)]); };
   return { name: t('x_sum'), widths: [...W, 16], tables: [
-    { title, widths: [34, ...ways.map(() => 16), 16], head: ['', ...ways.map(k => k ? t(k) : t('noPay')), t('x_total')], rows: [line(t('income'), inc), line(t('expenses'), exp)], total: [t('profit'), ...ways.map(() => ''), M(sum(inc) - sum(exp))] },
-    { title: t('x_more'), widths: [40, 10, 16, 80], head: [t('x_what'), t('x_count'), t('amount'), t('x_hint')], rows: [
+    { title, widths: [34, ...ways.map(k => k === 'paypal' ? 24 : 16), 16], head: ['', ...ways.map(k => k ? t(k) : t('noPay')), t('x_total')], rows: [line(t('income'), inc), line(t('expenses'), exp)], total: [t('profit'), ...ways.map(() => ''), M(sum(inc) - sum(exp))] },
+    { title: t('x_more'), widths: [44, 10, 16, 80], head: [t('x_what'), t('x_count'), t('amount'), t('x_hint')], rows: [
       [TAG(t('x_paidV'), 'vou'), used.length, M(vouSum(used)), t('x_paidVh')],
       [TAG(t('x_soldV'), 'vou'), sold.length, M(sum(sold)), t('x_soldVh')],
       [TAG(t('x_openV'), 'vou'), open.length, M(leftOf(open)), t('x_openVh')],
       [TAG(t('tipsIn'), 'in'), real.filter(tipIn).length, M(tipsOf(real, tipIn)), t('tipsInHint')],
       [TAG(t('tipsOut'), 'cash'), real.filter(tipOut).length, M(tipsOf(real, tipOut)), t('tipsOutHint')],
-      ...[[puts, 'puts', 'putHint'], [takes, 'takes', 'takeHint']].flatMap(([l, name, hint]) => ['cash', 'bank'].map(k => l.filter(x => x.pay === k)).map((x, i) => [TAG(`${t(name)} ${t(i ? 'bankOnly' : 'cash')}`, 'cash'), x.length, M(sum(x)), t(hint)])),
+      ...[[puts, 'puts', 'putHint'], [takes, 'takes', 'takeHint']].flatMap(([l, name, hint]) => PAY.map(k => { const x = l.filter(m => m.pay === k); return [TAG(`${t(name)} ${t(k)}`, 'cash'), x.length, M(sum(x)), t(hint)]; })),
       [TAG(t('bookEnd'), 'cash'), '', M(cashBook(state, r).end), ''],
     ] },
     { title: t('x_byTreat'), widths: [60, 10, 16], head: [t('name'), t('x_count'), t('x_value')], rows: group(real.flatMap(e => e.items.map(i => [i.voucher ? t('x_soldV') : treatName(i), i.cents]))) },
@@ -308,16 +332,16 @@ function buildExport(r, title) {
   const sheets = [
     summarySheet(r, inc, exp, title),
     // Alles einzeln und zeitlich sortiert
-    { name: t('bookings'), widths: [12, 20, 46, 11, 26, 14, 14, 20, 20, 30], head: [t('date'), t('kind'), t('text'), t('customer'), t('pay'), t('inCol'), t('outCol'), t('x_paidV'), t('x_putTake'), t('note')],
+    { name: t('bookings'), widths: [12, 20, 46, 11, 34, 14, 14, 20, 20, 30], head: [t('date'), t('kind'), t('text'), t('customer'), t('pay'), t('inCol'), t('outCol'), t('x_paidV'), t('x_putTake'), t('note')],
       rows: moves.map(x => { const e = x.entry, k = x.kind, inn = k === 'income', out = k === 'expense';
         return [D(x.date), TAGS[k](x), inn ? incomeText(e) : out ? expText(e) : t(k), inn ? e.kid ?? '' : '', inn ? payText(e) : out ? payName(e.pay) : moveWay(e), inn ? M(e.cents) : '', out ? M(e.cents) : '', inn && e.vou ? M(e.vou) : '', k === 'put' ? M(e.cents) : k === 'take' ? M(-e.cents) : '', e.note]; }),
       total: [t('total'), '', '', '', '', M(sum(flows(inc))), M(sum(exp)), M(vouSum(inc)), M(sum(puts) - sum(takes))] },
     // Jede Behandlung mit Preis. Zahlung in der ersten Zeile: Preis - Gutschein = erhalten
-    { name: t('income'), widths: [12, 46, 26, 11, 26, 14, 20, 14, 14, 18, 14, 30], head: [t('date'), t('x_treatV'), t('topic'), t('customer'), t('pay'), t('price'), t('x_paidV'), t('x_got'), t('tip'), t('tipIn'), t('put'), t('note')],
+    { name: t('income'), widths: [12, 46, 26, 11, 34, 14, 20, 14, 14, 18, 14, 30], head: [t('date'), t('x_treatV'), t('topic'), t('customer'), t('pay'), t('price'), t('x_paidV'), t('x_got'), t('tip'), t('tipIn'), t('put'), t('note')],
       rows: moves.filter(x => x.kind === 'put' || (x.kind === 'income' && !x.entry.isTip)).flatMap(({ kind, entry: e }) => kind === 'put' ? [[D(e.date), t('put'), TAG(t('x_put'), 'cash'), '', moveWay(e), '', '', '', '', '', M(e.cents), e.note]] : e.items.map((i, n) => { const x = i.tid && byId('treatments', i.tid), c = x && catOf(x.cat);
         return [D(e.date), itemName(i), i.voucher ? TAG(t('x_sold'), 'vou') : c ? tr(c) : '', e.kid ?? '', e.vou ? TAG(payText(e), 'vou') : payText(e), M(i.cents), !n && e.vou ? M(e.vou) : '', n ? '' : M(e.cents), !n && e.tip ? M(e.tip) : '', !n && e.tip ? TAG(t('tip_' + (tipIn(e) ? e.tipTo : 'none')), tipIn(e) ? 'in' : 'cash') : '', '', n ? '' : e.note]; })),
       total: [t('total'), '', '', '', '', M(inc.reduce((n, e) => n + sum(e.items), 0)), M(vouSum(inc)), M(sum(inc)), M(tipsOf(inc, e => e.tip)), '', M(sum(puts))] },
-    { name: t('expenses'), widths: [12, 34, 26, 16, 14, 16, 46, 30], head: [t('date'), t('vendor'), t('category'), t('payE'), t('amount'), t('take'), t('receiptFile'), t('note')],
+    { name: t('expenses'), widths: [12, 34, 26, 24, 14, 16, 46, 30], head: [t('date'), t('vendor'), t('category'), t('payE'), t('amount'), t('take'), t('receiptFile'), t('note')],
       rows: moves.filter(x => x.kind === 'expense' || x.kind === 'take').map(({ kind, entry: e }) => kind === 'take' ? [D(e.date), t('take'), TAG(t('k_take'), 'cash'), moveWay(e), '', M(e.cents), '', e.note]
         : [D(e.date), expText(e), expCat(e.cat), payName(e.pay), M(e.cents), '', files.get(e.id) ?? '', e.note]), total: [t('total'), '', '', '', M(sum(exp)), M(sum(takes))] },
     ...bookSheets(r),
@@ -332,7 +356,7 @@ function buildExport(r, title) {
 const shortDate = s => fmt(s, { day: '2-digit', month: '2-digit', year: 'numeric' });
 // Leere Tabellen und Blätter weglassen
 const filled = sheets => sheets.map(s => s.tables ? { ...s, tables: s.tables.filter(x => x.rows.length) } : s).filter(s => (s.tables ?? s.rows).length);
-// Kassenbuch (bar), PayPal und Tagesabschlüsse als eigene Blätter
+// Kassenbuch (bar), PayPal/Online-Banking und Tagesabschlüsse als eigene Blätter
 function bookSheets(r) {
   const pos = c => c > 0 ? M(c) : '', neg = c => c < 0 ? M(-c) : '', clo = inRange(state.closings, r).sort(byDate);
   const { open, rows, end } = cashBook(state, r), tot = f => M(rows.reduce((n, x) => n + Math.max(0, f * x.cents), 0));
@@ -340,17 +364,18 @@ function bookSheets(r) {
   const text = x => x.kind === 'income' ? incomeText(x.entry) + (x.entry.vou ? ` (${t('x_restV')} ${eur.format(x.entry.vou / 100)})` : '') : x.kind === 'expense' ? expText(x.entry) : x.kind === 'put' || x.kind === 'take' ? t(x.kind) : t('k_' + x.kind);
   const line = x => [D(x.date), (TAGS[x.kind] ?? (() => TAG(t('x_check'), 'cash')))(x), text(x), x.entry?.kid ?? '', pos(x.cents), neg(x.cents), M(x.balance), x.entry?.note ?? ''];
   const pp = [...flows(inRange(state.income, r)).filter(e => e.pay === 'paypal' && e.cents).map(e => ({ date: e.date, kind: 'income', cents: e.cents, entry: e })),
-    ...inRange(state.expenses, r).filter(e => e.pay === 'paypal' && e.cents).map(e => ({ date: e.date, kind: 'expense', cents: -e.cents, entry: e }))].sort(byDate);
+    ...inRange(state.expenses, r).filter(e => e.pay === 'paypal' && e.cents).map(e => ({ date: e.date, kind: 'expense', cents: -e.cents, entry: e })),
+    ...inRange(state.moves, r).filter(e => e.pay === 'paypal').map(e => ({ date: e.date, kind: e.dir === 'in' ? 'put' : 'take', cents: e.dir === 'in' ? e.cents : -e.cents, entry: e }))].sort(byDate);
   let run = 0; pp.forEach(x => { x.balance = run += x.cents; });
   const widths = [12, 20, 50, 11, 14, 14, 14, 30], head = last => [t('date'), t('kind'), t('text'), t('customer'), t('x_in'), t('x_out'), t(last), t('note')];
   return filled([
     { name: t('book'), widths, head: head('balance'), rows: [[r === ALL ? '' : D(r.start), '', t('k_open'), '', '', '', M(open), ''], ...rows.map(line)], total: [t('k_end'), '', '', '', tot(1), tot(-1), M(end)] },
-    { name: 'PayPal', widths, head: head('cum'), rows: pp.map(line), total: [t('total'), '', '', '', M(pp.reduce((n, x) => n + Math.max(0, x.cents), 0)), M(pp.reduce((n, x) => n + Math.max(0, -x.cents), 0)), M(run)] },
+    { name: t('paypalS'), widths, head: head('cum'), rows: pp.map(line), total: [t('total'), '', '', '', M(pp.reduce((n, x) => n + Math.max(0, x.cents), 0)), M(pp.reduce((n, x) => n + Math.max(0, -x.cents), 0)), M(run)] },
     { name: t('closings'), widths: Array(10).fill(15), tables: [
       { title: `${t('closings')}: ${t('cash')}`, widths: [12, 15, 13, 13, 14, 15, 13, 13, 13, 30], head: [t('date'), t('k_open'), `+ ${t('income')}`, `− ${t('expenses')}`, `+ ${t('put')}`, `− ${t('take')}`, `= ${t('x_should')}`, t('x_counted'), t('cDiff'), t('note')],
         rows: clo.map(c => { const s = closingSums(c); return [D(c.date), M(c.start), M(c.cashIn), M(c.cashOut), M(c.put || 0), M(c.take || 0), M(s.expected), M(c.counted), s.diff ? { cents: s.diff, tone: 'out' } : M(0), [c.note, isStale(state, c) && t('staleShort')].filter(Boolean).join(' · ')]; }) },
-      { title: `${t('closings')}: PayPal`, widths: [12, 15, 15, 15, 15, 15], head: [t('date'), t('income'), `− ${t('expenses')}`, `= ${t('x_should')}`, t('pCount'), t('cDiff')],
-        rows: clo.filter(c => c.ppIn || c.ppOut || c.ppCounted != null).map(c => { const s = closingSums(c); return [D(c.date), M(c.ppIn), M(c.ppOut), M(s.ppNet), M(c.ppCounted), s.ppDiff ? { cents: s.ppDiff, tone: 'out' } : M(s.ppDiff)]; }) },
+      { title: `${t('closings')}: ${t('paypal')}`, widths: [12, 14, 15, 14, 15, 14, 20, 13, 30], head: [t('date'), `+ ${t('income')}`, `+ ${t('put')}`, `− ${t('expenses')}`, `− ${t('take')}`, `= ${t('pNet')}`, t('x_got2'), t('cDiff'), t('note')],
+        rows: inRange(state.online, r).sort(byDate).map(c => { const s = onlineSums(c); return [D(c.date), M(c.ppIn), M(c.ppPut), M(c.ppOut), M(c.ppTake), M(s.net), c.counted == null ? '' : M(c.counted), s.diff == null ? '' : s.diff ? { cents: s.diff, tone: 'out' } : M(0), [c.note, isStale(state, c, ONLINE) && t('staleShort')].filter(Boolean).join(' · ')]; }) },
     ] },
   ]);
 }
@@ -389,7 +414,7 @@ async function runExport(kind, { mode, anchor } = ui.x) {
 function duePeriod() {
   if (prefs.remind === 'off') return null;
   const a = shift(prefs.remind, today(), -1), r = range(prefs.remind, a);
-  return prefs.exported < r.end && ['income', 'expenses', 'closings', 'moves'].some(k => inRange(state[k], r).length) ? a : null;
+  return prefs.exported < r.end && ['income', 'expenses', 'closings', 'moves', 'online'].some(k => inRange(state[k], r).length) ? a : null;
 }
 function markExported(mode, anchor) {
   const end = mode === 'all' ? today() : range(mode, anchor).end, due = duePeriod();
@@ -546,7 +571,7 @@ function drawVoucher() {
   if (pick) left = Math.max(0, pick.left - used);
   $('#vInfo').innerHTML = rest ? line(t('vOpen'), rest) + segRow(t('vRest'), 'rest', PAY.map(k => [k, t(k)]), draft.rest) : left && pickedTotal() ? line(t('vLeft'), left) : '';
 }
-const drawPay = () => { if (draft.kind === 'moves') { $('#pay').innerHTML = segRow(t(draft.dir === 'out' ? 'takeFrom' : 'putTo'), 'pay', [['cash', t('cash')], ['bank', t('bankOnly')]], draft.pay); return; } const out = draft.kind !== 'income'; $('#pay').innerHTML = segRow(t(out ? 'payE' : 'pay'), 'pay', [...(draft.kind === 'shops' ? [['', t('none')]] : []), ...(out ? PAY_OUT : PAY_IN).map(k => [k, t(k)])], draft.pay); drawVoucher(); };
+const drawPay = () => { if (draft.kind === 'moves') { $('#pay').innerHTML = segRow(t(draft.dir === 'out' ? 'takeFrom' : 'putTo'), 'pay', PAY.map(k => [k, t(k)]), draft.pay); return; } const out = draft.kind !== 'income'; $('#pay').innerHTML = segRow(t(out ? 'payE' : 'pay'), 'pay', [...(draft.kind === 'shops' ? [['', t('none')]] : []), ...(out ? PAY_OUT : PAY_IN).map(k => [k, t(k)])], draft.pay); drawVoucher(); };
 function drawPicker() { $('#pcats').innerHTML = chipRow(draft.cat, 'pcat'); $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
 function drawPicked() {
   $('#picked').innerHTML = draft.items.length ? `<div class="card items"><h2>${t('picked')}</h2><div class="rows">${draft.items.map((i, n) =>
@@ -744,7 +769,7 @@ function treatmentForm(x, cat) {
     <details ${lang === 'en' && x ? 'open' : ''}><summary>${t('english')} (${t('optional')})</summary><div class="stack">${field(t('nameEn'), input('fNameEn', x?.en ?? '', 'maxlength="100"'))}${field(t('descEn'), `<textarea class="inp" id="fDescEn" maxlength="1000">${esc(x?.den ?? '')}</textarea>`)}</div></details>`, { del: !!x });
 }
 
-const segRow = (label, act, opts, cur) => `<div><p class="dim" style="margin-bottom:4px">${label}</p><div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${cur === v}">${l}</button>`).join('')}</div></div>`;
+const segRow = (label, act, opts, cur) => `<div><p class="dim" style="margin-bottom:4px">${label}</p><div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${cur === v}">${String(l).replace('/O', '/<wbr>O').replace('/o', '/<wbr>o')}</button>`).join('')}</div></div>`;
 function profileForm() {
   draft = draft?.kind === 'profile' ? draft : { kind: 'profile', p: {} };   // p enthält nur, was von Hand geändert wurde
   const p = { ...state.profile, ...draft.p };
@@ -764,6 +789,7 @@ async function saveSheet(btn) {
     return;
   }
   if (d.kind === 'closings') return saveClosing();
+  if (d.kind === 'online') return saveOnline();
   if (d.kind === 'shops') return saveShop();
   if (d.kind === 'cats') {
     const de = $('#fName').value.trim();
@@ -826,7 +852,7 @@ async function saveSheet(btn) {
   } else if (d.kind === 'moves') {
     const cents = parseMoney($('#fAmount').value);
     if (!cents) return fail(t('errAmount'), $('#fAmount'));
-    if (!['cash', 'bank'].includes(d.pay)) return fail(t('errMove'), $('#pay button'));
+    if (!PAY.includes(d.pay)) return fail(t('errMove'), $('#pay button'));
     Object.assign(entry, { dir: d.dir, pay: d.pay, cents });
   } else {
     entry.cents = parseMoney($('#fAmount').value);
@@ -949,7 +975,7 @@ const actions = {
   shops: () => shopsSheet(), 'edit-shop': (_, id) => shopForm(id && byId('shops', id)),
   shop: (_, id) => { const s = byId('shops', id); if (!s) return; ['fVendor', 'fCat'].forEach(k => { draft.touched.add(k); $('#' + k).classList.remove('auto'); }); useShop(s); },
   'shop-save': () => { const name = $('#fVendor').value.trim(); if (commit(s => s.shops.push({ id: uid(), name, cat: $('#fCat').value, pay: draft.pay }))) { drawShops(); toast(t('saved')); } },
-  closing: v => closingForm(v), export: () => openExport(ui.mode, ui.anchor),
+  closing: v => closingForm(v), online: v => onlineForm(v), tillgo: v => { ui.till = v; render(); scrollTo(0, 0); }, export: () => openExport(ui.mode, ui.anchor),
   book: async (v, _, b) => { const [mode, anchor, kind] = v.split('|'); b.disabled = true; try { await runExport(kind, { mode, anchor }); } catch (e) { console.warn(e); toast(t('exportFail')); } b.disabled = false; },
   'export-profile': () => { const p = draft.p; if (Object.keys(p).length && !commit(s => Object.assign(s.profile, p))) return; openExport('month', today()); },
   xmode: v => { ui.x.mode = v; render(); $(`[data-act=xmode][data-v=${v}]`).focus(); }, xmove: v => { ui.x.anchor = +v ? shift(ui.x.mode, ui.x.anchor, +v) : today(); render(); },
@@ -986,6 +1012,7 @@ document.addEventListener('input', e => {
   if (el.id === 'vFace') { draft.face = el.value.trim() ? el.value : null; drawVoucher(); }
   if (el.dataset.item) { draft.items[+el.dataset.item].txt = el.value; drawTotal(); }
   if (draft?.kind === 'closings') drawClosing();
+  if (draft?.kind === 'online') drawOnline();
   if (el.id === 'fVendor') drawShops();
   if (el.dataset.keep) draft[el.dataset.keep] = el.value;
   if (el.dataset.p) draft.p[el.dataset.p] = el.value;

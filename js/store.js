@@ -16,6 +16,7 @@ const fresh = () => ({
   expenses: [],
   closings: [],
   moves: [],
+  online: [],
   shops: seedShops(),
 });
 
@@ -38,24 +39,42 @@ export function movesFromClosings(s) {
   return s;
 }
 
+// Es gibt nur noch zwei Zahlungsarten: Bar/Kasse ('cash') und PayPal/Online-Banking ('paypal'). Frühere Einträge mit
+// 'bank' gehören jetzt zu 'paypal', und der PayPal-Teil alter Abschlüsse wird ein eigener Abschluss mit gleicher Differenz.
+export function twoWays(s) {
+  const bank = (list, date) => list.filter(x => x.pay === 'bank' && x.date === date).reduce((n, x) => n + x.cents, 0);
+  for (const c of s.closings) {
+    if (c.ppIn == null) continue;
+    const { ppIn, ppCounted = null, date } = c, id = `o-${date}`;
+    const ppOut = (c.ppOut || 0) + bank(s.expenses, date), ppPut = bank(s.moves.filter(x => x.dir === 'in'), date), ppTake = bank(s.moves.filter(x => x.dir === 'out'), date);
+    if ((ppIn || ppOut || ppPut || ppTake || ppCounted != null) && !s.online.some(x => x.id === id)) {
+      s.online.push({ id, date, at: c.at, ppIn, ppOut, ppPut, ppTake, counted: ppCounted == null ? null : ppCounted + (c.ppOut || 0) + ppPut, note: '', ...(c.m && { m: c.m }) });
+    }
+    delete c.ppIn; delete c.ppOut; delete c.ppCounted;
+  }
+  for (const x of [...s.expenses, ...s.moves, ...s.shops]) if (x.pay === 'bank') x.pay = 'paypal';
+  return s;
+}
+
 // Prüft Daten aus Speicher oder Sicherung. Wirft, statt still etwas wegzulassen.
 export function validate(s) {
-  if (isObj(s)) { s.closings ??= []; s.shops ??= seedShops(); s.moves ??= []; }   // Daten aus älteren Versionen
+  if (isObj(s)) { s.closings ??= []; s.shops ??= seedShops(); s.moves ??= []; s.online ??= []; }   // Daten aus älteren Versionen
   const ok = isObj(s) && s.v === 1 && isObj(s.profile)
-    && ['cats', 'treatments', 'income', 'expenses', 'closings', 'shops', 'moves'].every(k => Array.isArray(s[k]))
+    && ['cats', 'treatments', 'income', 'expenses', 'closings', 'shops', 'moves', 'online'].every(k => Array.isArray(s[k]))
     && s.cats.every(c => isObj(c) && typeof c.id === 'string' && typeof c.de === 'string')
     && s.treatments.every(t => isObj(t) && typeof t.id === 'string' && typeof t.de === 'string' && Number.isSafeInteger(t.cents))
     && s.income.every(e => okEntry(e) && Array.isArray(e.items) && e.items.every(i => isObj(i) && Number.isSafeInteger(i.cents))
       && [e.vou, e.vface, e.tip].every(v => v == null || (Number.isSafeInteger(v) && v >= 0)))
     && s.expenses.every(e => okEntry(e) && (e.receipt == null || (isObj(e.receipt) && typeof e.receipt.id === 'string')))
     && s.closings.every(c => isObj(c) && typeof c.id === 'string' && isDate(String(c.date))
-      && ['start', 'cashIn', 'cashOut', 'counted', 'withdrawn', 'ppIn', 'ppOut'].every(k => Number.isSafeInteger(c[k])) && [c.ppCounted, c.deposited].every(v => v == null || Number.isSafeInteger(v)))
-    && s.moves.every(x => okEntry(x) && ['in', 'out'].includes(x.dir) && ['cash', 'bank'].includes(x.pay))
+      && ['start', 'cashIn', 'cashOut', 'counted', 'withdrawn'].every(k => Number.isSafeInteger(c[k])) && [c.ppIn, c.ppOut, c.ppCounted, c.deposited].every(v => v == null || Number.isSafeInteger(v)))
+    && s.moves.every(x => okEntry(x) && ['in', 'out'].includes(x.dir) && ['cash', 'paypal', 'bank'].includes(x.pay))
+    && s.online.every(c => isObj(c) && typeof c.id === 'string' && isDate(String(c.date)) && ['ppIn', 'ppOut', 'ppPut', 'ppTake'].every(k => Number.isSafeInteger(c[k])) && (c.counted == null || Number.isSafeInteger(c.counted)))
     && s.shops.every(x => isObj(x) && typeof x.id === 'string' && typeof x.name === 'string')
     && ['name', 'company', 'street', 'city', 'photo'].every(k => typeof s.profile[k] === 'string')
     && (s.deleted === undefined || (isObj(s.deleted) && Object.values(s.deleted).every(Number.isFinite)));
   if (!ok) throw new Error('invalid');
-  return movesFromClosings(s);
+  return twoWays(movesFromClosings(s));
 }
 
 export function load() {
