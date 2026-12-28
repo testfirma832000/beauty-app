@@ -6,7 +6,7 @@ import { stamp } from './merge.js';
 import * as cloud from './sync.js';
 import { dayTotals, lastEnd, closingSums, onlineSums, voucherDay, isStale, cashDays, cashBook, takings, deposits, flows, FIELDS, ONLINE } from './cash.js';
 import { sales, vendors, vendorKey, customers, byMonth } from './kpi.js';
-import { vouchers, voucherId, nextNo, noTaken } from './vouchers.js';
+import { vouchers, voucherId } from './vouchers.js';
 import { pdf } from './pdf.js';
 import { workbook, zip } from './xlsx.js';
 import { readReceipt, shrinkImage, pdfImages } from './receipt.js';
@@ -42,7 +42,7 @@ const dayLabel = s => s === today() ? t('today') : s === addDays(today(), -1) ? 
   : fmt(s, { weekday: 'short', day: 'numeric', month: 'short', ...(s.slice(0, 4) !== today().slice(0, 4) && { year: 'numeric' }) });
 const tr = (o, k = '') => (lang === 'en' && (k ? o['den'] : o.en)) || (k ? o.dde : o.de) || '';
 const treatName = x => tr(x);
-const itemName = i => treatName(i) + (i.voucher && i.no ? ` (${t('vNo')} ${i.no})` : '');
+const itemName = i => treatName(i);
 const catOf = id => state.cats.find(c => c.id === id);
 const PAY = ['cash', 'paypal'];
 const PAY_IN = [...PAY, 'voucher'];
@@ -139,11 +139,10 @@ const tipIn = e => e.tip && PAY.includes(e.tipTo) ? e.tip : 0, tipOut = e => e.t
 const tipsOf = (list, f) => list.reduce((n, e) => n + (f(e) || 0), 0);
 const moveWay = x => t(x.pay);
 const moveRow = x => { const out = x.dir === 'out'; return `<button class="row" data-act="edit-move" data-id="${esc(x.id)}"><span>${t(out ? 'take' : 'put')}<small>${esc([moveWay(x), t(out ? 'takeHint' : 'putHint'), x.note].filter(Boolean).join(' · '))}</small></span><span class="num dim">${out ? '−' : '+'}${money(x.cents)}</span></button>`; };
-const voucherNo = e => e.vgid ? vouchers(state).find(v => v.gid === e.vgid)?.no ?? '' : '';
 function entryRow(kind, e, showDate) {
   const inc = kind === 'income';
   const title = inc ? e.items.map(itemName).join(', ') : (e.vendor || expCat(e.cat));
-  const sub = [showDate && (e.date.slice(0, 4) === today().slice(0, 4) ? dayLabel(e.date) : shortDate(e.date)), !inc && e.vendor && expCat(e.cat), payName(e.pay), e.vou && `${t('voucher')}${voucherNo(e) && ` ${t('vNo')} ${voucherNo(e)}`} ${money(e.vou)}`, e.vface > e.vou && `${t('vLeft')} ${money(e.vface - e.vou)}`, e.tip && `${t('tip')} ${money(e.tip)} (${tipIn(e) ? payName(e.tipTo) : t('tipShort')})`, inc && e.kid && `${t('customer')} ${e.kid}`, e.note, e.receipt && t('hasReceipt')].filter(Boolean).join(' · ');
+  const sub = [showDate && (e.date.slice(0, 4) === today().slice(0, 4) ? dayLabel(e.date) : shortDate(e.date)), !inc && e.vendor && expCat(e.cat), payName(e.pay), e.vou && `${t('voucher')} ${money(e.vou)}`, e.vface > e.vou && `${t('vLeft')} ${money(e.vface - e.vou)}`, e.tip && `${t('tip')} ${money(e.tip)} (${tipIn(e) ? payName(e.tipTo) : t('tipShort')})`, inc && e.kid && `${t('customer')} ${e.kid}`, e.note, e.receipt && t('hasReceipt')].filter(Boolean).join(' · ');
   return `<button class="row" data-act="edit-${kind}" data-id="${esc(e.id)}"><span>${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><span class="num">${inc ? '' : '−'}${money(e.cents + (inc ? tipIn(e) : 0))}</span></button>`;
 }
 
@@ -228,7 +227,7 @@ function customerSheet(id) {
   if (!c) return;
   const { treatments: fav } = sales(list), open = vouchers(state).filter(v => String(v.kid) === id && v.left > 0);
   openSheet(`${t('kp_cu')} ${c.kid}`, `${tiles([[t('kp_visits'), c.visits], [t('kp_paid'), money(c.cents)], [t('kp_avgV'), avg(c.cents, c.visits)]])}
-    <div class="card rows">${plain(t('kp_first'), shortDate(c.first))}${plain(t('kp_lastL'), shortDate(c.last))}${open.length ? plain(t('kp_openV'), money(leftOf(open)), open.map(v => `${t('vNo')} ${v.no}`).join(', ')) : ''}</div>
+    <div class="card rows">${plain(t('kp_first'), shortDate(c.first))}${plain(t('kp_lastL'), shortDate(c.last))}${open.length ? plain(t('kp_openV'), money(leftOf(open)), `${open.length} ×`) : ''}</div>
     ${fav.length ? `<div class="card"><h2>${t('kp_fav')}</h2>${topRows([...fav].sort((a, b) => b.n - a.n || b.cents - a.cents).map(x => plain(treatName(x.item), `${x.n} ×`)), 5)}</div>` : ''}
     <div class="card"><h2>${t('kp_hist')}</h2><div class="rows">${list.map(e => entryRow('income', e, true)).join('')}</div></div>`, { save: false });
 }
@@ -360,8 +359,8 @@ const vouSum = list => list.reduce((n, e) => n + (e.vou || 0), 0);
 const byDate = (a, b) => a.date.localeCompare(b.date);
 const incomeText = e => e.items.map(itemName).join(', ');
 const expText = e => e.vendor || expCat(e.cat);
-// "Wertgutschein Nr. 3 + Bar": auf einen Blick sehen, womit bezahlt wurde
-const payText = e => !e.vou ? payName(e.pay) : `${t('voucher')}${voucherNo(e) ? ` ${t('vNo')} ${voucherNo(e)}` : ''}${e.pay === 'voucher' ? '' : ` + ${payName(e.pay)}`}`;
+// "Wertgutschein + Bar/Kasse": auf einen Blick sehen, womit bezahlt wurde
+const payText = e => !e.vou ? payName(e.pay) : `${t('voucher')}${e.pay === 'voucher' ? '' : ` + ${payName(e.pay)}`}`;
 const incomeTag = e => e.isTip ? TAG(t('tip'), 'in') : e.vou ? TAG(t('x_redeem'), 'vou') : e.items.every(i => i.voucher) ? TAG(t('x_sold'), 'vou') : TAG(t('inCol'), 'in');
 const TAGS = { income: x => incomeTag(x.entry), expense: () => TAG(t('outCol'), 'out'), put: () => TAG(t('x_put'), 'cash'), take: () => TAG(t('k_take'), 'cash') };
 
@@ -415,9 +414,9 @@ function buildExport(r, title) {
         : [D(e.date), expText(e), expCat(e.cat), payName(e.pay), M(e.cents), '', files.get(e.id) ?? '', e.note]), total: [t('total'), '', '', '', M(sum(exp)), M(sum(takes))] },
     ...bookSheets(r),
     // Immer alle Gutscheine mit heutigem Stand, unabhängig vom Zeitraum
-    { name: t('vouchers'), widths: [14, 18, 12, 40, 11, 14, 14, 14, 34], head: [t('vNoL'), t('x_state'), t('vSold'), t('name'), t('customer'), t('x_value'), t('vDone'), t('vBalance'), t('x_usedOn')],
-      rows: vouchers(state).map(v => [v.no, v.left <= 0 ? TAG(t('vDone'), 'cash') : TAG(t(v.used ? 'x_part' : 'vOpenN'), v.used ? 'vou' : 'in'), D(v.date), treatName(v), v.kid ?? '', M(v.cents), M(v.used), M(v.left), v.uses.map(u => shortDate(u.date)).join(', ')]),
-      total: [t('total'), '', '', '', '', ...['cents', 'used', 'left'].map(k => M(vouchers(state).reduce((n, v) => n + v[k], 0)))] },
+    { name: t('vouchers'), widths: [12, 18, 40, 11, 14, 14, 14, 34], head: [t('vSold'), t('x_state'), t('name'), t('customer'), t('x_value'), t('vDone'), t('vBalance'), t('x_usedOn')],
+      rows: vouchers(state).map(v => [D(v.date), v.left <= 0 ? TAG(t('vDone'), 'cash') : TAG(t(v.used ? 'x_part' : 'vOpenN'), v.used ? 'vou' : 'in'), treatName(v), v.kid ?? '', M(v.cents), M(v.used), M(v.left), v.uses.map(u => shortDate(u.date)).join(', ')]),
+      total: [t('total'), '', '', '', ...['cents', 'used', 'left'].map(k => M(vouchers(state).reduce((n, v) => n + v[k], 0)))] },
     ...(r === ALL ? [{ name: t('treatments'), widths: [28, 44, 12, 12], head: [t('topic'), t('name'), t('price'), 'min'], rows: topics(false).flatMap(c => state.treatments.filter(x => topicOf(x) === c.id).map(x => [tr(c), treatName(x), M(x.cents), x.min || ''])) }] : []),
   ];
   return { sheets: filled(sheets), exp, files };
@@ -603,7 +602,7 @@ function defaultDate() {
 // So zählen Kasse und Einnahmen den Gutschein nur einmal, nämlich beim Verkauf.
 function incomeForm(e) {
   draft = { kind: 'income', id: e?.id, pay: e?.vou ? 'voucher' : e?.pay ?? '', tipTo: e?.tip ? (PAY.includes(e.tipTo) ? e.tipTo : 'none') : '', rest: e?.vou && PAY.includes(e.pay) ? e.pay : '', face: e?.vou ? centsToInput(e.vface ?? e.vou, lang) : null, gid: e?.vgid ?? (e?.vou ? 'x' : ''),
-    what: e?.items.length && e.items.every(i => i.voucher) ? 'voucher' : 'treatment', items: e ? structuredClone(e.items).map((i, n) => ({ ...i, ...(i.voucher && { gid: voucherId(e, i, n), no: String(i.no ?? '') }), txt: centsToInput(i.cents, lang) })) : [], q: '', cat: '' };
+    what: e?.items.length && e.items.every(i => i.voucher) ? 'voucher' : 'treatment', items: e ? structuredClone(e.items).map((i, n) => ({ ...i, ...(i.voucher && { gid: voucherId(e, i, n) }), txt: centsToInput(i.cents, lang) })) : [], q: '', cat: '' };
   openSheet(t(e ? 'editIncome' : 'newIncome'), `${dateField(e?.date ?? defaultDate())}<div id="what"></div><div id="picked"></div>${errBox}
     <div id="pay"></div><div id="vou" class="stack"></div>
     ${field(`${t('tip')} (€, ${t('optional')})`, input('fTip', e?.tip ? centsToInput(e.tip, lang) : '', 'inputmode="decimal" autocomplete="off"'))}<div id="tipTo"></div>
@@ -618,13 +617,12 @@ function drawTip() {
 }
 const drawWhat = () => { $('#what').innerHTML = segRow(t('what'), 'what', [['treatment', t('treatment')], ['voucher', t('voucher')], ...(draft.id ? [] : [['put', t('x_put')]])], draft.what); };
 const pickedTotal = () => draft.items.reduce((a, i) => a + (parseMoney(i.txt) ?? 0), 0);
-const newNo = () => nextNo(state, draft.items.map(i => i.no));
-const addVoucherRow = () => { if (!draft.items.some(i => i.voucher)) draft.items.push({ gid: uid(), no: newNo(), tid: null, voucher: true, de: T.voucher[0], en: T.voucher[1], txt: '' }); };
+const addVoucherRow = () => { if (!draft.items.some(i => i.voucher)) draft.items.push({ gid: uid(), tid: null, voucher: true, de: T.voucher[0], en: T.voucher[1], txt: '' }); };
 function pickVoucher({ de, en, cents }) {
   const row = { tid: null, voucher: true, of: true, de: `${T.voucher[0]}: ${de}`, en: `${T.voucher[1]}: ${en || de}`, txt: centsToInput(cents, lang) };
   const free = draft.items.findIndex(i => i.voucher && !i.of);
-  if (free < 0) draft.items.push({ ...row, gid: uid(), no: newNo() });
-  else { const { gid, no } = draft.items[free]; draft.items.splice(free, 1, { ...row, gid, no }); }
+  if (free < 0) draft.items.push({ ...row, gid: uid() });
+  else draft.items.splice(free, 1, { ...row, gid: draft.items[free].gid });
 }
 // Felder zum Einlösen: ohne eigene Eingabe deckt der Gutschein die ganze Summe
 function drawVoucher() {
@@ -644,7 +642,7 @@ const drawPay = () => { if (draft.kind === 'moves') { $('#pay').innerHTML = segR
 function drawPicker() { $('#pcats').innerHTML = chipRow(draft.cat, 'pcat'); $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
 function drawPicked() {
   $('#picked').innerHTML = draft.items.length ? `<div class="card items"><h2>${t('picked')}</h2><div class="rows">${draft.items.map((i, n) =>
-    `<div class="row"><span>${esc(treatName(i))}${i.voucher ? `<label class="vno">${t('vNo')} <input class="inp" data-no="${n}" maxlength="20" autocomplete="off" value="${esc(i.no ?? '')}" aria-label="${t('vNoL')}"></label>` : ''}</span><input class="inp num" data-item="${n}" inputmode="decimal" value="${esc(i.txt)}" aria-label="${t('price')} ${esc(treatName(i))}"><span aria-hidden="true">€</span>${iconBtn('unpick', 'x', t('remove'), `data-v="${n}"`)}</div>`).join('')}
+    `<div class="row"><span>${esc(treatName(i))}</span><input class="inp num" data-item="${n}" inputmode="decimal" value="${esc(i.txt)}" aria-label="${t('price')} ${esc(treatName(i))}"><span aria-hidden="true">€</span>${iconBtn('unpick', 'x', t('remove'), `data-v="${n}"`)}</div>`).join('')}
     <div class="row"><span>${t('total')}</span><span class="num" id="ptotal"></span></div></div></div>` : `<p class="dim">${t('pickHint')}</p>`;
   if (draft.what === 'voucher') $('#picked').insertAdjacentHTML('afterbegin', `<p class="dim" style="margin-bottom:8px">${t('vHint')}</p>`);
   drawTotal();
@@ -652,7 +650,8 @@ function drawPicked() {
 function drawTotal() { const el = $('#ptotal'); if (el) el.textContent = money(pickedTotal()); drawVoucher(); }
 
 // ---------- Gutscheinliste ----------
-const voucherLabel = v => [v.no ? `${t('vNo')} ${v.no}` : dayLabel(v.date), money(v.left), v.kid && `${t('customer')} ${v.kid}`].filter(Boolean).join(' · ');
+// Zum Erkennen in der Auswahl: Verkaufstag, Guthaben, Kunde und gegebenenfalls die Behandlung
+const voucherLabel = v => [dayLabel(v.date), v.used ? `${money(v.left)} ${t('vOf')} ${money(v.cents)}` : money(v.left), v.kid && `${t('customer')} ${v.kid}`, treatName(v) !== t('voucher') && treatName(v)].filter(Boolean).join(' · ');
 const leftOf = list => list.reduce((n, v) => n + Math.max(0, v.left), 0);
 function voucherCard() {
   const all = vouchers(state), open = all.filter(v => v.left > 0);
@@ -660,7 +659,7 @@ function voucherCard() {
 }
 function voucherRow(v) {
   const sub = [`${t('vSold')}: ${dayLabel(v.date)}`, v.kid && `${t('customer')} ${v.kid}`, v.used && v.left > 0 && `${t('vOf')} ${money(v.cents)}`, v.left < 0 && t('vOver')].filter(Boolean).join(' · ');
-  return `<button type="button" class="row" data-act="voucher" data-id="${esc(v.gid)}"><span>${esc((v.no ? `${t('vNo')} ${v.no} · ` : '') + treatName(v))}<small>${esc(sub)}</small></span><span class="num">${money(v.left > 0 ? v.left : v.left < 0 ? v.left : v.cents)}</span></button>`;
+  return `<button type="button" class="row" data-act="voucher" data-id="${esc(v.gid)}"><span>${esc(treatName(v))}<small>${esc(sub)}</small></span><span class="num">${money(v.left > 0 ? v.left : v.left < 0 ? v.left : v.cents)}</span></button>`;
 }
 function vouchersSheet() {
   const all = vouchers(state), open = all.filter(v => v.left > 0), gone = all.filter(v => v.left <= 0).reverse();
@@ -674,7 +673,7 @@ function voucherSheet(gid) {
   if (!v) return vouchersSheet();
   draft = { kind: 'voucher', gid };
   const row = (l, c) => `<div class="row flat"><span>${l}</span><span class="num">${money(c)}</span></div>`;
-  openSheet(esc(v.no ? `${t('voucher')} ${t('vNo')} ${v.no}` : t('voucher')), `<p class="dim">${esc([treatName(v), `${t('vSold')}: ${dayLabel(v.date)}`, v.kid && `${t('customer')} ${v.kid}`].filter(Boolean).join(' · '))}</p>${v.left < 0 ? `<p class="err">${t('vOver')}</p>` : ''}
+  openSheet(t('voucher'), `<p class="dim">${esc([treatName(v), `${t('vSold')}: ${dayLabel(v.date)}`, v.kid && `${t('customer')} ${v.kid}`].filter(Boolean).join(' · '))}</p>${v.left < 0 ? `<p class="err">${t('vOver')}</p>` : ''}
     <div class="card rows">${row(t('vFace'), v.cents)}${v.uses.map(u => `<button type="button" class="row" data-act="edit-income" data-id="${esc(u.id)}"><span>${dayLabel(u.date)}<small>${esc(u.items.map(itemName).join(', '))}</small></span><span class="num">−${money(u.cents)}</span></button>`).join('')}${row(`<b>${t('vBalance')}</b>`, v.left)}</div>
     ${v.left > 0 ? `<button class="btn primary" type="button" data-act="redeem" data-id="${esc(gid)}">${t('vRedeem')}</button>` : ''}
     <button class="btn" type="button" data-act="edit-income" data-id="${esc(v.entry)}">${t('vShowSale')}</button><button class="link" type="button" data-act="vouchers">${t('vouchers')}</button>`, { save: false });
@@ -900,11 +899,7 @@ async function saveSheet(btn) {
     if (tip == null) return fail(t('errAmount'), $('#fTip'));
     if (tip && !d.tipTo) return fail(t('errTip'), $('#tipTo button'));
     Object.assign(entry, { pay: d.pay, kid, ...(tip && { tip, tipTo: d.tipTo }) });
-    entry.items = d.items.map(({ tid, de, en, txt, voucher, of, gid, no }) => ({ tid, de, en, cents: parseMoney(txt), ...(voucher && { voucher, gid, no: no.trim() }), ...(of && { of }) }));
-    for (const [n, i] of entry.items.entries()) if (i.voucher) {
-      i.no ||= nextNo(state, entry.items.map(x => x.no));
-      if (noTaken(state, i.no, i.gid) || entry.items.some((x, m) => m < n && x.voucher && x.no.toLowerCase() === i.no.toLowerCase())) return fail(t('errVNo'), $(`[data-no="${n}"]`));
-    }
+    entry.items = d.items.map(({ tid, de, en, txt, voucher, of, gid }) => ({ tid, de, en, cents: parseMoney(txt), ...(voucher && { voucher, gid }), ...(of && { of }) }));
     const usedMsg = d.id && usedVoucherError(d.id, entry.items);
     if (usedMsg) return fail(usedMsg);
     entry.cents = sum(entry.items);
@@ -1079,7 +1074,6 @@ document.addEventListener('input', e => {
   if (el.id === 'q') { ui.q = el.value; $('#tlist').innerHTML = treatmentList(ui.q, ui.cat, 'edit-treatment'); }
   if (el.id === 'pq') { draft.q = el.value; $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
   if (el.id === 'fTip') drawTip();
-  if (el.dataset.no) draft.items[+el.dataset.no].no = el.value;
   if (el.id === 'vSel') { draft.gid = el.value; draft.face = null; drawVoucher(); }
   if (el.id === 'vFace') { draft.face = el.value.trim() ? el.value : null; drawVoucher(); }
   if (el.dataset.item) { draft.items[+el.dataset.item].txt = el.value; drawTotal(); }
