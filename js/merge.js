@@ -1,6 +1,6 @@
 // Zusammenführen zweier Datenstände. Jeder Eintrag trägt seinen Änderungszeitpunkt m;
 // der neuere Eintrag gewinnt. Gelöschtes wird in deleted vermerkt, damit es nicht zurückkommt.
-export const LISTS = ['cats', 'treatments', 'income', 'expenses', 'closings', 'shops'];
+export const LISTS = ['cats', 'treatments', 'income', 'expenses', 'closings', 'shops', 'moves'];
 const bare = x => JSON.stringify({ ...x, m: 0 });
 const mod = x => x?.m || 0;
 
