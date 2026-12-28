@@ -16,6 +16,14 @@ export function dayTotals(state, date) {
     noPay: open(state.income) + open(state.expenses),
   };
 }
+// Gutscheine eines Tages: verkauft mit dieser Zahlungsart (steckt in den Einnahmen) und eingelöst (kein Geldeingang)
+export function voucherDay(state, date, way) {
+  const day = state.income.filter(e => e.date === date), count = list => ({ n: list.length, cents: list.reduce((a, c) => a + c, 0) });
+  return {
+    sold: count(day.filter(e => e.pay === way).flatMap(e => e.items.filter(i => i.voucher).map(i => i.cents))),
+    used: count(day.filter(e => e.vou).map(e => e.vou)),
+  };
+}
 export const FIELDS = ['cashIn', 'cashOut', 'put', 'take'], ONLINE = ['ppIn', 'ppOut', 'ppPut', 'ppTake'];
 
 // Endbestand des letzten Abschlusses vor diesem Tag, sonst null

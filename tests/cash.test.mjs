@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dayTotals, lastEnd, closingSums, onlineSums, isStale, cashDays, cashBook, takings, flows, ONLINE } from '../js/cash.js';
+import { dayTotals, lastEnd, closingSums, onlineSums, voucherDay, isStale, cashDays, cashBook, takings, flows, ONLINE } from '../js/cash.js';
 
 const s = { income: [{ date: '2026-12-01', cents: 7800, pay: 'cash' }, { date: '2026-12-01', cents: 5000, pay: 'paypal' }, { date: '2026-12-01', cents: 100 }],
   expenses: [{ date: '2026-12-01', cents: 1250, pay: 'cash' }, { date: '2026-12-02', cents: 900, pay: 'paypal' }], closings: [], moves: [], online: [] };
@@ -66,4 +66,12 @@ test('Karte/Bank wird PayPal/Online-Banking, alter Abschluss wird geteilt', asyn
   assert.equal(isStale(s, s.online[0], ONLINE), false);
   assert.ok(![...s.expenses, ...s.moves, ...s.shops].some(x => x.pay === 'bank') && !('ppIn' in s.closings[0]));
   assert.deepEqual(twoWays(structuredClone(s)), s);
+});
+
+test('Gutscheine am Tag des Abschlusses', () => {
+  const d = '2026-12-01', v = c => ({ voucher: true, cents: c }), st = { income: [
+    { date: d, pay: 'cash', cents: 8000, items: [v(5000), { cents: 3000 }] }, { date: d, pay: 'paypal', cents: 2000, items: [v(2000)] },
+    { date: d, pay: 'voucher', cents: 0, vou: 4000, items: [{ cents: 4000 }] }, { date: d, pay: 'paypal', cents: 500, vou: 1000, items: [{ cents: 1500 }] }, { date: '2026-12-02', pay: 'cash', cents: 100, items: [v(100)] }] };
+  assert.deepEqual(voucherDay(st, d, 'cash'), { sold: { n: 1, cents: 5000 }, used: { n: 2, cents: 5000 } });
+  assert.deepEqual(voucherDay(st, d, 'paypal').sold, { n: 1, cents: 2000 });
 });

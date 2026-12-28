@@ -31,6 +31,7 @@ export const T = {
   kp_search: ['Kunden-ID suchen', 'Search customer ID'], kp_cu: ['Kunde', 'Customer'], kp_none: ['Keine Kunden gefunden. Trage bei Einnahmen eine Kunden-ID ein, dann erscheinen sie hier.', 'No customers found. Add a customer ID to income entries and they will appear here.'], kp_noId: ['Einnahmen ohne Kunden-ID, hier nicht enthalten:', 'Income without customer ID, not included here:'],
   kp_fav: ['Behandlungen bisher', 'Treatments so far'], kp_hist: ['Verlauf', 'History'], kp_openV: ['Offene Gutscheine', 'Open vouchers'], kp_more: ['Alle anzeigen', 'Show all'], kp_months: ['Verlauf nach Monaten', 'By month'],
   till: ['Kasse', 'Till'], tillFuture: ['Dieser Tag liegt in der Zukunft.', 'This day is in the future.'],
+  vcUsed: ['kein Geldeingang, zählt nicht zum Bestand', 'no money received, not part of the balance'],
   closing: ['Kassenabschluss', 'Daily closing'], closings: ['Kassenabschlüsse', 'Daily closings'], closeDay: ['Kasse abschließen', 'Close the till'], closeOnline: ['Online abschließen', 'Close online'], closeOpen: ['Dieser Tag ist noch nicht abgeschlossen.', 'This day has not been closed yet.'],
   notClosed: ['offen', 'open'], closedOk: ['abgeschlossen', 'closed'], staleShort: ['geändert', 'changed'],
   stale: ['Nach dem Abschluss wurden Einträge geändert. Bitte öffnen, prüfen und neu speichern.', 'Entries were changed after closing. Please open, check and save again.'],

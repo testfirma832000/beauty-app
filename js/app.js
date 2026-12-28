@@ -4,7 +4,7 @@ import { uid, esc, parseMoney, parseCustomer, centsToInput, today, addDays, isDa
 import * as store from './store.js';
 import { stamp } from './merge.js';
 import * as cloud from './sync.js';
-import { dayTotals, lastEnd, closingSums, onlineSums, isStale, cashDays, cashBook, takings, deposits, flows, FIELDS, ONLINE } from './cash.js';
+import { dayTotals, lastEnd, closingSums, onlineSums, voucherDay, isStale, cashDays, cashBook, takings, deposits, flows, FIELDS, ONLINE } from './cash.js';
 import { sales, vendors, vendorKey, customers, byMonth } from './kpi.js';
 import { vouchers, voucherId, nextNo, noTaken } from './vouchers.js';
 import { pdf } from './pdf.js';
@@ -241,20 +241,27 @@ function till() {
 }
 const signed = c => (c > 0 ? '+' : '') + money(c);
 const bookBtn = (mode, a) => `<div style="margin-top:16px"><p class="dim" style="margin-bottom:6px">${t('bookX')}: ${t(mode)}</p><div class="actions"><button class="btn" type="button" data-act="book" data-v="${mode}|${a}|book">${icon('xport')}Excel</button><button class="btn" type="button" data-act="book" data-v="${mode}|${a}|bookpdf">${icon('xport')}PDF</button></div></div>`;
+// Nur zur Information, ändert keinen Bestand. Eingelöste Gutscheine stehen einmal, beim Abschluss Bar/Kasse.
+function voucherInfo(date, way) {
+  const { sold, used } = voucherDay(state, date, way), row = (l, hint, x) => x.n ? `<div class="row flat"><span>${t(l)}<small>${x.n} × · ${t(hint)}</small></span><span class="num dim">${money(x.cents)}</span></div>` : '';
+  return row('x_soldV', 'x_soldVh', sold) + (way === 'cash' ? row('x_paidV', 'vcUsed', used) : '');
+}
+const openInfo = (date, way) => { const x = voucherInfo(date, way); return x && `<div class="rows" style="margin-bottom:12px">${x}</div>`; };
+const voucherBox = (date, way) => { const x = voucherInfo(date, way); return x && `<div class="card rows vinfo">${x}</div>`; };
 function closingCard(date) {
   const c = state.closings.find(x => x.date === date);
-  if (!c) return `<section class="card"><h2>${t('closing')} ${t('cash')}</h2><p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p><button class="btn primary" data-act="closing" data-v="${date}">${t('closeDay')}</button>${bookBtn('day', date)}</section>`;
+  if (!c) return `<section class="card"><h2>${t('closing')} ${t('cash')}</h2><p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p>${openInfo(date, 'cash')}<button class="btn primary" data-act="closing" data-v="${date}">${t('closeDay')}</button>${bookBtn('day', date)}</section>`;
   const s = closingSums(c), line = (l, v) => `<div class="row flat"><span>${l}</span><span class="num">${v}</span></div>`;
   return `<section class="card"><h2>${t('closing')} ${t('cash')}</h2>${isStale(state, c) ? `<p class="err" role="status">${t('stale')}</p>` : ''}<div class="rows">
-    ${line(t('cCount'), money(c.counted))}${line(t('cDiff'), signed(s.diff))}</div>
+    ${line(t('cCount'), money(c.counted))}${line(t('cDiff'), signed(s.diff))}${voucherInfo(date, 'cash')}</div>
     <button class="link" data-act="closing" data-v="${date}">${t('open')}</button>${bookBtn('day', date)}</section>`;
 }
 function onlineCard(date) {
   const c = state.online.find(x => x.date === date), head = `<h2>${t('closing')} ${t('paypal')}</h2>`;
-  if (!c) return `<section class="card">${head}<p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p><button class="btn primary" data-act="online" data-v="${date}">${t('closeOnline')}</button></section>`;
+  if (!c) return `<section class="card">${head}<p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p>${openInfo(date, 'paypal')}<button class="btn primary" data-act="online" data-v="${date}">${t('closeOnline')}</button></section>`;
   const s = onlineSums(c), line = (l, v) => `<div class="row flat"><span>${l}</span><span class="num">${v}</span></div>`;
   return `<section class="card">${head}${isStale(state, c, ONLINE) ? `<p class="err" role="status">${t('stale')}</p>` : ''}<div class="rows">
-    ${line(t('pNet'), money(s.net))}${c.counted == null ? '' : line(t('pCount'), money(c.counted)) + line(t('cDiff'), signed(s.diff))}</div>
+    ${line(t('pNet'), money(s.net))}${c.counted == null ? '' : line(t('pCount'), money(c.counted)) + line(t('cDiff'), signed(s.diff))}${voucherInfo(date, 'paypal')}</div>
     <button class="link" data-act="online" data-v="${date}">${t('open')}</button></section>`;
 }
 function closingRow({ date, cash, online }) {
@@ -271,7 +278,7 @@ function closingForm(date) {
   const amt = (id, v, label) => field(`${label} (€)`, input(id, v == null ? '' : centsToInput(v, lang), 'inputmode="decimal" autocomplete="off"'));
   openSheet(`${t('closing')} ${t('cash')}`, `${closingHead(date, c, FIELDS, now.noPay)}
     ${amt('kStart', c?.start ?? prev ?? 0, t('cStart'))}<p class="small dim" id="kPrev"></p>
-    <div class="card rows">${row(t('cIn'), money(now.cashIn))}${row(t('cOut'), out(now.cashOut))}${now.put ? row(t('put'), money(now.put)) : ''}${now.take ? row(t('take'), out(now.take)) : ''}${row(t('cExp'), '<b id="kExp"></b>')}</div>
+    <div class="card rows">${row(t('cIn'), money(now.cashIn))}${row(t('cOut'), out(now.cashOut))}${now.put ? row(t('put'), money(now.put)) : ''}${now.take ? row(t('take'), out(now.take)) : ''}${row(t('cExp'), '<b id="kExp"></b>')}</div>${voucherBox(date, 'cash')}
     ${amt('kCount', c?.counted, t('cCount'))}${errBox}
     <div class="card rows">${row(t('cDiff'), '<b id="kDiff"></b>')}</div>
     ${field(`${t('note')} (${t('optional')})`, input('fNote', c?.note ?? '', 'maxlength="200"'))}`, { del: !!c });
@@ -301,7 +308,7 @@ function onlineForm(date) {
   draft = { kind: 'online', id: c?.id, date, now };
   const row = (l, v) => `<div class="row flat"><span>${l}</span><span class="num">${v}</span></div>`, out = v => (v ? '−' : '') + money(v);
   openSheet(`${t('closing')} ${t('paypal')}`, `${closingHead(date, c, ONLINE, now.noPay)}
-    <div class="card rows">${row(t('income'), money(now.ppIn))}${now.ppPut ? row(t('put'), money(now.ppPut)) + row(t('pExp'), money(s.expected)) : ''}${row(t('expenses'), out(now.ppOut))}${now.ppTake ? row(t('take'), out(now.ppTake)) : ''}${row(t('pNet'), `<b id="oNet">${money(s.net)}</b>`)}</div>
+    <div class="card rows">${row(t('income'), money(now.ppIn))}${now.ppPut ? row(t('put'), money(now.ppPut)) + row(t('pExp'), money(s.expected)) : ''}${row(t('expenses'), out(now.ppOut))}${now.ppTake ? row(t('take'), out(now.ppTake)) : ''}${row(t('pNet'), `<b id="oNet">${money(s.net)}</b>`)}</div>${voucherBox(date, 'paypal')}
     ${field(`${t('pCount')} (€, ${t('optional')})`, input('oCount', c?.counted == null ? '' : centsToInput(c.counted, lang), 'inputmode="decimal" autocomplete="off"'))}<p class="small dim">${t('pHint')}</p>${errBox}
     <div class="card rows">${row(t('cDiff'), '<b id="oDiff"></b>')}</div>
     ${field(`${t('note')} (${t('optional')})`, input('fNote', c?.note ?? '', 'maxlength="200"'))}`, { del: !!c });
@@ -433,11 +440,11 @@ function bookSheets(r) {
   return filled([
     { name: t('book'), widths, head: head('balance'), rows: [[r === ALL ? '' : D(r.start), '', t('k_open'), '', '', '', M(open), ''], ...rows.map(line)], total: [t('k_end'), '', '', '', tot(1), tot(-1), M(end)] },
     { name: t('paypalS'), widths, head: head('cum'), rows: pp.map(line), total: [t('total'), '', '', '', M(pp.reduce((n, x) => n + Math.max(0, x.cents), 0)), M(pp.reduce((n, x) => n + Math.max(0, -x.cents), 0)), M(run)] },
-    { name: t('closings'), widths: Array(10).fill(15), tables: [
-      { title: `${t('closings')}: ${t('cash')}`, widths: [12, 15, 13, 13, 14, 15, 13, 13, 13, 30], head: [t('date'), t('k_open'), `+ ${t('income')}`, `− ${t('expenses')}`, `+ ${t('put')}`, `− ${t('take')}`, `= ${t('x_should')}`, t('x_counted'), t('cDiff'), t('note')],
-        rows: clo.map(c => { const s = closingSums(c); return [D(c.date), M(c.start), M(c.cashIn), M(c.cashOut), M(c.put || 0), M(c.take || 0), M(s.expected), M(c.counted), s.diff ? { cents: s.diff, tone: 'out' } : M(0), [c.note, isStale(state, c) && t('staleShort')].filter(Boolean).join(' · ')]; }) },
-      { title: `${t('closings')}: ${t('paypal')}`, widths: [12, 14, 15, 14, 15, 14, 20, 13, 30], head: [t('date'), `+ ${t('income')}`, `+ ${t('put')}`, `− ${t('expenses')}`, `− ${t('take')}`, `= ${t('pNet')}`, t('x_got2'), t('cDiff'), t('note')],
-        rows: inRange(state.online, r).sort(byDate).map(c => { const s = onlineSums(c); return [D(c.date), M(c.ppIn), M(c.ppPut), M(c.ppOut), M(c.ppTake), M(s.net), c.counted == null ? '' : M(c.counted), s.diff == null ? '' : s.diff ? { cents: s.diff, tone: 'out' } : M(0), [c.note, isStale(state, c, ONLINE) && t('staleShort')].filter(Boolean).join(' · ')]; }) },
+    { name: t('closings'), widths: Array(12).fill(15), tables: [
+      { title: `${t('closings')}: ${t('cash')}`, widths: [12, 15, 13, 13, 14, 15, 13, 13, 13, 20, 20, 30], head: [t('date'), t('k_open'), `+ ${t('income')}`, `− ${t('expenses')}`, `+ ${t('put')}`, `− ${t('take')}`, `= ${t('x_should')}`, t('x_counted'), t('cDiff'), t('x_soldV'), t('x_paidV'), t('note')],
+        rows: clo.map(c => { const s = closingSums(c), v = voucherDay(state, c.date, 'cash'); return [D(c.date), M(c.start), M(c.cashIn), M(c.cashOut), M(c.put || 0), M(c.take || 0), M(s.expected), M(c.counted), s.diff ? { cents: s.diff, tone: 'out' } : M(0), v.sold.n ? M(v.sold.cents) : '', v.used.n ? M(v.used.cents) : '', [c.note, isStale(state, c) && t('staleShort')].filter(Boolean).join(' · ')]; }) },
+      { title: `${t('closings')}: ${t('paypal')}`, widths: [12, 14, 15, 14, 15, 14, 20, 13, 20, 30], head: [t('date'), `+ ${t('income')}`, `+ ${t('put')}`, `− ${t('expenses')}`, `− ${t('take')}`, `= ${t('pNet')}`, t('x_got2'), t('cDiff'), t('x_soldV'), t('note')],
+        rows: inRange(state.online, r).sort(byDate).map(c => { const s = onlineSums(c), v = voucherDay(state, c.date, 'paypal'); return [D(c.date), M(c.ppIn), M(c.ppPut), M(c.ppOut), M(c.ppTake), M(s.net), c.counted == null ? '' : M(c.counted), s.diff == null ? '' : s.diff ? { cents: s.diff, tone: 'out' } : M(0), v.sold.n ? M(v.sold.cents) : '', [c.note, isStale(state, c, ONLINE) && t('staleShort')].filter(Boolean).join(' · ')]; }) },
     ] },
   ]);
 }
