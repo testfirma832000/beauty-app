@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { vouchers } from '../js/vouchers.js';
+import { vouchers, matchVoucher } from '../js/vouchers.js';
 
 const s = { income: [
   { id: 'a', date: '2026-12-01', items: [{ voucher: true, de: 'W', cents: 5000 }] },   // ohne Kennung
@@ -12,4 +12,12 @@ const s = { income: [
 test('Gutscheinliste', () => {
   assert.deepEqual(vouchers(s).map(v => [v.gid, v.left]), [['a:0', 0], ['g', 4800]]);
   assert.equal(vouchers(s, 'c')[1].left, 7800);
+});
+
+test('Passenden Gutschein finden', () => {
+  const v = (gid, left, kid = null) => ({ gid, left, kid }), open = [v('alt', 10000), v('genau', 5000), v('k9', 5000, 9), v('k7', 8000, 7), v('klein', 100, 5)];
+  const find = (face, kid) => matchVoucher(open, { face, kid })?.gid;
+  assert.equal(find(5000), 'genau'); assert.equal(find(4000), 'alt'); assert.equal(find(5000, 7), 'k7');
+  assert.equal(find(9000, 7), 'alt'); assert.equal(find(20000), undefined); assert.equal(find(0), undefined); assert.equal(find(null), undefined);
+  assert.equal(matchVoucher([v('a', 5000, 9), v('b', 5000)], { face: 5000, kid: 7 }).gid, 'b');
 });

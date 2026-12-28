@@ -15,3 +15,11 @@ export function vouchers(state, except) {
   return [...all.values()].map(v => ({ ...v, left: v.cents - v.used, uses: v.uses.sort((a, b) => a.date.localeCompare(b.date)) }))
     .sort((a, b) => a.date.localeCompare(b.date) || a.gid.localeCompare(b.gid));
 }
+
+// Findet beim Einlösen den passenden offenen Gutschein. Er muss den Betrag noch hergeben. Reihenfolge: gleicher Kunde,
+// genau dieser Wert, nicht auf einen anderen Kunden eingetragen, ältester zuerst.
+export function matchVoucher(open, { kid, face }) {
+  const rank = v => [kid && v.kid === kid ? 0 : 1, v.left === face ? 0 : 1, kid && v.kid ? 1 : 0];
+  return face ? open.filter(v => v.left >= face).map(v => [rank(v), v])
+    .sort(([a], [b]) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2])[0]?.[1] ?? null : null;
+}

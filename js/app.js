@@ -6,7 +6,7 @@ import { stamp } from './merge.js';
 import * as cloud from './sync.js';
 import { dayTotals, lastEnd, closingSums, onlineSums, voucherDay, isStale, cashDays, cashBook, takings, deposits, flows, FIELDS, ONLINE } from './cash.js';
 import { sales, vendors, vendorKey, customers, byMonth } from './kpi.js';
-import { vouchers, voucherId } from './vouchers.js';
+import { vouchers, voucherId, matchVoucher } from './vouchers.js';
 import { pdf } from './pdf.js';
 import { workbook, zip } from './xlsx.js';
 import { readReceipt, shrinkImage, pdfImages } from './receipt.js';
@@ -625,18 +625,20 @@ function pickVoucher({ de, en, cents }) {
   else draft.items.splice(free, 1, { ...row, gid: draft.items[free].gid });
 }
 // Felder zum Einlösen: ohne eigene Eingabe deckt der Gutschein die ganze Summe
+// draft.gid: feste Kennung (aus der Gutscheinliste oder beim Bearbeiten), 'x' = bewusst ohne Verknüpfung, leer = App sucht selbst
+const usableVouchers = () => vouchers(state, draft.id).filter(v => v.left > 0);
+const voucherFor = face => draft.gid ? usableVouchers().find(v => v.gid === draft.gid) : matchVoucher(usableVouchers(), { kid: parseCustomer($('#fKid').value), face });
 function drawVoucher() {
   const box = $('#vou'); if (!box) return;
   if (draft.pay !== 'voucher') { box.innerHTML = ''; return; }
-  const open = vouchers(state, draft.id).filter(v => v.left > 0), pick = open.find(v => v.gid === draft.gid);
-  if (!pick && draft.gid !== 'x') draft.gid = open.length ? '' : 'x';
-  if (!$('#vFace')) box.innerHTML = `${open.length ? field(t('vWhich'), `<select class="inp" id="vSel"><option value="">${t('vChoose')}</option>${open.map(v => `<option value="${esc(v.gid)}">${esc(voucherLabel(v))}</option>`).join('')}<option value="x">${t('vOther')}</option></select>`) : ''}${field(`${t('vFace')} (€)`, input('vFace', '', 'inputmode="decimal" autocomplete="off"'))}<div id="vInfo" class="stack"></div>`;
-  if (document.activeElement !== $('#vFace')) $('#vFace').value = draft.face ?? centsToInput(pick ? pick.left : draft.gid === 'x' ? pickedTotal() || null : null, lang);
-  if ($('#vSel')) $('#vSel').value = draft.gid;
-  if (!draft.gid) { $('#vInfo').innerHTML = ''; return; }
-  let { used, rest, left } = splitVoucher(pickedTotal(), parseMoney($('#vFace').value) ?? 0), line = (l, v) => `<div class="card rows"><div class="row flat"><span>${l}</span><span class="num">${money(v)}</span></div></div>`;
+  const fixed = draft.gid && usableVouchers().find(v => v.gid === draft.gid);
+  if (!$('#vFace')) box.innerHTML = `${field(`${t('vFace')} (€)`, input('vFace', '', 'inputmode="decimal" autocomplete="off"'))}<div id="vInfo" class="stack"></div>`;
+  if (document.activeElement !== $('#vFace')) $('#vFace').value = draft.face ?? centsToInput(fixed ? fixed.left : pickedTotal() || null, lang);
+  const face = parseMoney($('#vFace').value) ?? 0, pick = voucherFor(face);
+  let { used, rest, left } = splitVoucher(pickedTotal(), face), line = (l, v) => `<div class="card rows"><div class="row flat"><span>${l}</span><span class="num">${money(v)}</span></div></div>`;
   if (pick) left = Math.max(0, pick.left - used);
-  $('#vInfo').innerHTML = rest ? line(t('vOpen'), rest) + segRow(t('vRest'), 'rest', PAY.map(k => [k, t(k)]), draft.rest) : left && pickedTotal() ? line(t('vLeft'), left) : '';
+  const hint = pick ? `${t('vFrom')} ${voucherLabel(pick)}` : draft.gid !== 'x' && face && usableVouchers().length ? t('vNoMatch') : '';
+  $('#vInfo').innerHTML = (hint ? `<p class="small dim">${esc(hint)}</p>` : '') + (rest ? line(t('vOpen'), rest) + segRow(t('vRest'), 'rest', PAY.map(k => [k, t(k)]), draft.rest) : left && pickedTotal() ? line(t('vLeft'), left) : '');
 }
 const drawPay = () => { if (draft.kind === 'moves') { $('#pay').innerHTML = segRow(t(draft.dir === 'out' ? 'takeFrom' : 'putTo'), 'pay', PAY.map(k => [k, t(k)]), draft.pay); return; } const out = draft.kind !== 'income'; $('#pay').innerHTML = segRow(t(out ? 'payE' : 'pay'), 'pay', [...(draft.kind === 'shops' ? [['', t('none')]] : []), ...(out ? PAY_OUT : PAY_IN).map(k => [k, t(k)])], draft.pay); drawVoucher(); };
 function drawPicker() { $('#pcats').innerHTML = chipRow(draft.cat, 'pcat'); $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
@@ -650,7 +652,7 @@ function drawPicked() {
 function drawTotal() { const el = $('#ptotal'); if (el) el.textContent = money(pickedTotal()); drawVoucher(); }
 
 // ---------- Gutscheinliste ----------
-// Zum Erkennen in der Auswahl: Verkaufstag, Guthaben, Kunde und gegebenenfalls die Behandlung
+// Zum Erkennen beim Einlösen: Verkaufstag, Guthaben, Kunde und gegebenenfalls die Behandlung
 const voucherLabel = v => [dayLabel(v.date), v.used ? `${money(v.left)} ${t('vOf')} ${money(v.cents)}` : money(v.left), v.kid && `${t('customer')} ${v.kid}`, treatName(v) !== t('voucher') && treatName(v)].filter(Boolean).join(' · ');
 const leftOf = list => list.reduce((n, v) => n + Math.max(0, v.left), 0);
 function voucherCard() {
@@ -905,8 +907,7 @@ async function saveSheet(btn) {
     entry.cents = sum(entry.items);
     if (d.pay === 'voucher') {
       if (entry.items.some(i => i.voucher)) return fail(t('errVoucherPay'));
-      if (!d.gid) return fail(t('errVWhich'), $('#vSel'));
-      const from = vouchers(state, d.id).find(v => v.gid === d.gid), face = parseMoney($('#vFace').value);
+      const face = parseMoney($('#vFace').value), from = voucherFor(face);
       if (!face) return fail(t('errAmount'), $('#vFace'));
       if (from && face > from.left) return fail(`${t('errVMax')} ${money(from.left)}`, $('#vFace'));
       const { used, rest } = splitVoucher(entry.cents, face);
@@ -1074,7 +1075,7 @@ document.addEventListener('input', e => {
   if (el.id === 'q') { ui.q = el.value; $('#tlist').innerHTML = treatmentList(ui.q, ui.cat, 'edit-treatment'); }
   if (el.id === 'pq') { draft.q = el.value; $('#plist').innerHTML = treatmentList(draft.q, draft.cat, 'pick'); }
   if (el.id === 'fTip') drawTip();
-  if (el.id === 'vSel') { draft.gid = el.value; draft.face = null; drawVoucher(); }
+  if (el.id === 'fKid') drawVoucher();
   if (el.id === 'vFace') { draft.face = el.value.trim() ? el.value : null; drawVoucher(); }
   if (el.dataset.item) { draft.items[+el.dataset.item].txt = el.value; drawTotal(); }
   if (draft?.kind === 'closings') drawClosing();
