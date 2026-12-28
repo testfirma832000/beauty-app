@@ -24,6 +24,7 @@ export const T = {
   pay: ['Zahlungsart', 'Payment method'], cash: ['Bar/Kasse', 'Cash/till'], paypal: ['PayPal', 'PayPal'], customer: ['Kunden-ID', 'Customer ID'],
   byPay: ['Einnahmen nach Zahlungsart', 'Income by payment method'], noPay: ['Ohne Angabe', 'Not specified'],
   payE: ['Bezahlt mit', 'Paid with'], bank: ['Karte / Bank', 'Card / bank'],
+  till: ['Kasse', 'Till'], tillFuture: ['Dieser Tag liegt in der Zukunft.', 'This day is in the future.'],
   closing: ['Kassenabschluss', 'Daily closing'], closings: ['Kassenabschlüsse', 'Daily closings'], closeDay: ['Kasse abschließen', 'Close the day'], closeOpen: ['Dieser Tag ist noch nicht abgeschlossen.', 'This day has not been closed yet.'],
   notClosed: ['offen', 'open'], closedOk: ['abgeschlossen', 'closed'], staleShort: ['geändert', 'changed'],
   stale: ['Nach dem Abschluss wurden Einträge geändert. Bitte öffnen, prüfen und neu speichern.', 'Entries were changed after closing. Please open, check and save again.'],

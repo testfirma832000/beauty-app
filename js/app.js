@@ -20,7 +20,7 @@ try { prefs = JSON.parse(localStorage.getItem(store.PREFS) || '{}') || {}; } cat
 prefs = { remind: ['off', 'week', 'month'].includes(prefs.remind) ? prefs.remind : 'month', exported: String(prefs.exported ?? ''), theme: ['auto', 'light', 'dark'].includes(prefs.theme) ? prefs.theme : 'auto', lang: prefs.lang || (navigator.language?.startsWith('de') ? 'de' : 'en') };
 setLang(prefs.lang);
 
-const ui = { tab: 'overview', mode: 'day', anchor: today(), month: today(), bucket: null, cat: '', q: '', x: { mode: 'day', anchor: today() } };
+const ui = { tab: 'overview', mode: 'day', anchor: today(), month: today(), till: today(), bucket: null, cat: '', q: '', x: { mode: 'day', anchor: today() } };
 let draft = null;   // geöffnetes Formular
 
 function savePrefs() { try { localStorage.setItem(store.PREFS, JSON.stringify(prefs)); } catch { /* nur Komfort */ } }
@@ -56,6 +56,7 @@ const I = {
   treatments: '<path d="M12 3c1 5 4 8 9 9-5 1-8 4-9 9-1-5-4-8-9-9 5-1 8-4 9-9z"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>',
+  till: '<path d="M4 11h16v9H4zM6 11l1.5-6h9L18 11M4 15.5h16M11 18h2M9.5 8h5"/>',
   xport: '<path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/>',
   left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
   cloud: '<path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 8.5a4.8 4.8 0 0 1-.5 9.5z"/>',
@@ -80,10 +81,10 @@ function applyTheme() {
 function render() {
   document.documentElement.lang = lang;
   $('#top').innerHTML = `<h1>${t(ui.tab)}</h1><span class="grow"></span><button class="icon cloud" id="cloud" data-act="sync" hidden>${icon('cloud')}<i></i></button><button class="avatar" data-act="profile" aria-label="${t('profile')}">${avatar()}</button>`;
-  $('#nav').innerHTML = `<div class="brand"><img src="icons/icon.svg" width="32" height="32" alt="">Beauty Book</div>` + ['overview', 'income', 'expenses', 'treatments', 'xport'].map(k =>
+  $('#nav').innerHTML = `<div class="brand"><img src="icons/icon.svg" width="32" height="32" alt="">Beauty Book</div>` + ['overview', 'income', 'expenses', 'till', 'treatments', 'xport'].map(k =>
     `<button data-act="tab" data-v="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${t(k)}</span></button>`).join('');
   drawCloud();
-  main.innerHTML = { overview, income: () => ledger('income'), expenses: () => ledger('expenses'), treatments, xport }[ui.tab]();
+  main.innerHTML = { overview, income: () => ledger('income'), expenses: () => ledger('expenses'), till, treatments, xport }[ui.tab]();
 }
 
 function cloudText() {
@@ -160,24 +161,28 @@ function overview() {
   <div class="stack over">
     <section class="card sum ${ui.mode === 'day' ? 'wide' : ''}"><h2>${t('profit')}</h2><div class="big num">${money(a - b)}</div><small class="dim">${t('profitHint')}</small>
       <dl><div><dt class="key k-in">${t('income')}</dt><dd class="num">${money(a)}</dd></div><div><dt class="key k-out">${t('expenses')}</dt><dd class="num">${money(b)}</dd></div></dl>${took || gave || tipsOf(real, e => e.tip) ? `<div class="rows" style="margin-top:10px;border-top:1px solid var(--line)">${[[tipsOf(real, tipIn), 'tipsIn', 'tipsInHint'], [tipsOf(real, tipOut), 'tipsOut', 'tipsOutHint'], [gave, 'puts', 'putHint'], [took, 'takes', 'takeHint']].filter(x => x[0]).map(([c, l, h]) => `<div class="row flat"><span>${t(l)}<small>${t(h)}</small></span><span class="num">${money(c)}</span></div>`).join('')}</div>` : ''}</section>
-    ${ui.mode === 'day' ? closingCard(ui.anchor) : chart()}
+    ${ui.mode === 'day' ? '' : chart()}
     ${list(t('byPay'), pays.map(([k, es]) => `<div class="row flat"><span>${k ? t(k) : t('noPay')}<small>${es.filter(e => !e.isTip).length} ×</small></span><span class="num">${money(sum(es))}</span></div>`))}
     ${used.length ? list(t('vUsed'), [`<div class="row flat"><span>${used.length} ×<small>${t('vNote')}</small></span><span class="num">${money(usedSum)}</span></div>`]) : ''}
     ${ui.mode === 'day' ? list(t('income'), real.map(e => entryRow('income', e))) + list(t('expenses'), exp.map(e => entryRow('expenses', e))) + list(t('privat'), [...takings(state, r), ...deposits(state, r)].map(moveRow))
       : list(t('topTreatments'), [...treat.values()].sort((x, y) => y.c - x.c).map(x => `<div class="row flat"><span>${esc(x.name)}<small>${x.n} ×</small></span><span class="num">${money(x.c)}</span></div>`))
       + list(t('byCat'), [...cats].sort((x, y) => y[1] - x[1]).map(([k, c]) => `<div class="row flat"><span>${esc(expCat(k))}</span><span class="num">${money(c)}</span></div>`))}
-    ${ui.mode === 'day' ? '' : `<section class="card"><h2>${t(ui.mode === 'year' ? 'book' : 'closings')}</h2>${ui.mode === 'year' ? `<p class="small dim">${t('bookHint')}</p>` : `<div class="rows">${cashDays(state, r).filter(d => d.date <= today()).map(closingRow).join('')}</div>`}${bookBtn(ui.mode, ui.anchor)}</section>`}
     ${inc.length + exp.length || took || gave ? '' : `<p class="empty wide">${t('noEntries')}</p>`}
   </div><p class="tools"><button class="btn" data-act="export">${icon('xport')}${t('export')}</button></p>${fab(['add-expenses', 'addExpense'], ['add-income', 'addIncome'])}`;
 }
 
-// ---------- Kassenabschluss ----------
+// ---------- Kasse: Tagesabschluss und Abschlüsse des Monats ----------
+function till() {
+  const days = cashDays(state, range('month', ui.till)).filter(d => d.date <= today());
+  return `${periodNav('day', ui.till, 'tillday')}<div class="stack over">${closingCard(ui.till)}
+    <section class="card"><h2>${t('closings')}</h2>${periodNav('month', ui.till, 'tillmonth')}${days.length ? `<div class="rows">${days.map(closingRow).join('')}</div>` : `<p class="dim">${t('xNone')}</p>`}${bookBtn('month', ui.till)}</section></div>`;
+}
 const signed = c => (c > 0 ? '+' : '') + money(c);
-const bookBtn = (mode, a) => `<div style="margin-top:16px"><p class="dim" style="margin-bottom:6px">${t('bookX')}</p><div class="actions"><button class="btn" type="button" data-act="book" data-v="${mode}|${a}|book">${icon('xport')}Excel</button><button class="btn" type="button" data-act="book" data-v="${mode}|${a}|bookpdf">${icon('xport')}PDF</button></div></div>`;
+const bookBtn = (mode, a) => `<div style="margin-top:16px"><p class="dim" style="margin-bottom:6px">${t('bookX')}: ${t(mode)}</p><div class="actions"><button class="btn" type="button" data-act="book" data-v="${mode}|${a}|book">${icon('xport')}Excel</button><button class="btn" type="button" data-act="book" data-v="${mode}|${a}|bookpdf">${icon('xport')}PDF</button></div></div>`;
 function closingCard(date) {
-  if (date > today()) return '';
+  if (date > today()) return `<section class="card"><h2>${t('closing')}</h2><p class="dim">${t('tillFuture')}</p></section>`;
   const c = state.closings.find(x => x.date === date);
-  if (!c) return `<section class="card"><h2>${t('closing')}</h2><p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p><button class="btn" data-act="closing" data-v="${date}">${t('closeDay')}</button>${bookBtn('day', date)}</section>`;
+  if (!c) return `<section class="card"><h2>${t('closing')}</h2><p class="dim" style="margin-bottom:12px">${t('closeOpen')}</p><button class="btn primary" data-act="closing" data-v="${date}">${t('closeDay')}</button>${bookBtn('day', date)}</section>`;
   const s = closingSums(c), line = (l, v) => `<div class="row flat"><span>${l}</span><span class="num">${v}</span></div>`;
   return `<section class="card"><h2>${t('closing')}</h2>${isStale(state, c) ? `<p class="err" role="status">${t('stale')}</p>` : ''}<div class="rows">
     ${line(t('cCount'), money(c.counted))}${line(t('cDiff'), signed(s.diff))}${line(t('pIn'), money(c.ppIn))}</div>
@@ -221,7 +226,7 @@ function saveClosing() {
   if (c.counted == null) return fail(t('errCount'), $('#kCount'));
   if (c.ppCounted == null && $('#kPp').value.trim()) return fail(t('errAmount'), $('#kPp'));
   // Feste Kennung je Tag: zwei Geräte erzeugen so nie zwei Abschlüsse für denselben Tag
-  if (commit(s => upsert(s.closings, { id: `c-${d.date}`, date: d.date, at: Date.now(), ...c, note: $('#fNote').value.trim() }))) done(t('saved'));
+  if (commit(s => upsert(s.closings, { id: `c-${d.date}`, date: d.date, at: Date.now(), ...c, note: $('#fNote').value.trim() }))) { ui.till = d.date; done(t('saved')); }
 }
 
 // ---------- Export ----------
@@ -911,6 +916,7 @@ const actions = {
   tab: v => { ui.tab = v; ui.q = ''; ui.cat = ''; render(); scrollTo(0, 0); },
   mode: v => { ui.mode = v; ui.bucket = null; render(); },
   move: v => { ui.anchor = +v ? shift(ui.mode, ui.anchor, +v) : today(); ui.bucket = null; render(); },
+  tillday: v => { ui.till = +v ? shift('day', ui.till, +v) : today(); render(); }, tillmonth: v => { ui.till = +v ? shift('month', ui.till, +v) : today(); render(); },
   month: v => { ui.month = +v ? shift('month', ui.month, +v) : today(); render(); },
   bucket: v => { ui.bucket = +v; const open = $('#chart details').open; $('#chart').outerHTML = chart(); $('#chart details').open = open; $(`#chart [data-v="${v}"]`).focus(); },
   drill: () => { const b = bucketData()[ui.bucket]; ui.anchor = b.start; ui.mode = ui.mode === 'week' ? 'day' : 'month'; ui.bucket = null; render(); },

@@ -43,7 +43,7 @@ small,.small{font-size:.875rem;}
 .avatar img{width:100%;height:100%;object-fit:cover;display:block;}
 main{padding:4px 16px calc(var(--nav-h) + var(--sb) + 96px);max-width:1080px;margin:0 auto;}
 
-#nav{position:fixed;inset:auto 0 0;z-index:30;display:grid;grid-template-columns:repeat(5,auto);background:var(--surface);border-top:1px solid var(--line);padding:0 4px var(--sb);}
+#nav{position:fixed;inset:auto 0 0;z-index:30;display:grid;grid-template-columns:repeat(6,auto);background:var(--surface);border-top:1px solid var(--line);padding:0 2px var(--sb);}
 #nav button{height:var(--nav-h);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--dim);font-size:.75rem;min-width:0;}
 #nav button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;}
 #nav svg{width:24px;height:24px;}
