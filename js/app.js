@@ -6,6 +6,7 @@ import { stamp } from './merge.js';
 import * as cloud from './sync.js';
 import { dayTotals, lastEnd, closingSums, onlineSums, voucherDay, isStale, cashDays, cashBook, takings, deposits, flows, FIELDS, ONLINE } from './cash.js';
 import { sales, vendors, vendorKey, customers, byMonth } from './kpi.js';
+import { euer, datev, defaultAccount, taxReady, ACCOUNTS } from './tax.js';
 import { vouchers, voucherId, nextNo, noTaken, numberMissing } from './vouchers.js';
 import { pdf } from './pdf.js';
 import { workbook, zip } from './xlsx.js';
@@ -332,6 +333,59 @@ function saveOnline() {
 // ---------- Export ----------
 const ALL = { start: '0000-01-01', end: '9999-12-31' };
 const xrange = () => ui.x.mode === 'all' ? ALL : range(ui.x.mode, ui.x.anchor);
+const taxYear = () => +(ui.x.mode === 'all' ? today() : ui.x.anchor).slice(0, 4);
+function euerSheets(year) {
+  const x = euer(state, year), W = [46, 16, 60], head = [t('x_what'), t('amount'), t('u_form')], hint = [t('x_what'), t('amount'), t('x_hint')], count = (l, n) => [l, n, ''];
+  return [{ name: `${t('euer').length > 31 ? 'EÜR' : t('euer')}`, widths: W, tables: [
+    { title: t('u_in'), widths: W, head, rows: [[t('u_services'), M(x.services), t('u_ku')], [t('x_soldV'), M(x.vouchers), t('u_ku')], [t('tip'), M(x.tips), t('u_ku')]], total: [t('total'), M(x.income), ''] },
+    { title: t('u_out'), widths: W, head, rows: Object.keys(EXPENSE_CATS).map(k => [expCat(k), M([...x.cats].filter(([c]) => (EXPENSE_CATS[c] ? c : 'other') === k).reduce((n, [, v]) => n + v.cents, 0)), t('f_' + k)]), total: [t('total'), M(x.expenses), ''] },
+    { title: t('u_res'), widths: W, head: [t('x_what'), t('amount'), ''], rows: [[t('u_in'), M(x.income), ''], [t('u_out'), M(-x.expenses), '']], total: [t('u_total'), M(x.profit), ''] },
+    { title: t('u_months'), widths: [46, 16, 16, 16], head: [t('u_month'), t('income'), t('expenses'), t('profit')], rows: x.months.map(m => [fmt(m.month, { month: 'long' }), M(m.income), M(m.expenses), M(m.income - m.expenses)]), total: [t('total'), M(x.income), M(x.expenses), M(x.profit)] },
+    { title: t('u_info'), widths: W, head: hint, rows: [[t('puts'), M(x.puts), t('putHint')], [t('takes'), M(x.takes), t('takeHint')], [t('x_paidV'), M(x.redeemed), t('x_paidVh')], [t('tipsOut'), M(x.tipsOut), t('tipsOutHint')], [t('u_diff'), M(x.diff), t('u_diffH')]] },
+    ...(x.big.length ? [{ title: t('u_big'), widths: W, head: hint, rows: x.big.map(e => [`${shortDate(e.date)} · ${expText(e)}`, M(e.cents), t('u_bigH')]) }] : []),
+    { title: t('u_check'), widths: W, head: hint, rows: [[t('u_limit'), M(x.income), t('u_limitH')], [`${t('u_noReceipt')}: ${x.noReceipt}`, '', ''], [`${t('u_noPay')}: ${x.noPay}`, '', '']] },
+  ] }];
+}
+async function runTax(kind) {
+  const year = taxYear(), anchor = `${year}-01-01`;
+  if (kind === 'datev') {
+    const tax = state.profile.tax;
+    if (!taxReady(tax)) return taxForm(true);
+    const { noPay } = euer(state, year);
+    if (noPay) return toast(`${t('datevNoPay')} ${noPay}`);
+    const { bytes, n } = datev(state, year, tax);
+    if (!n) return toast(t('datevEmpty'));
+    if (await deliver(new Blob([bytes], { type: 'text/csv' }), `EXTF_Buchungsstapel_${year}.csv`) !== false) toast(t('saved'));
+    return;
+  }
+  const sheets = euerSheets(year);
+  if (kind === 'euerpdf') await loadTitleFont();
+  if (await deliver(kind === 'euerpdf' ? makePdf(t('euer'), 'year', anchor, sheets, [t('euerSub')]) : workbook(sheets, firm()), `euer-${year}.${kind === 'euerpdf' ? 'pdf' : 'xlsx'}`) !== false) toast(t('saved'));
+}
+// DATEV: Nummern und Konten vom Steuerbüro
+function taxForm(go = false) {
+  const x = state.profile.tax ?? { skr: '03', berater: '', mandant: '', accounts: {} };
+  draft = { kind: 'tax', skr: x.skr, go };
+  const num = (id, v, n) => input(id, v, `inputmode="numeric" autocomplete="off" maxlength="${n}"`);
+  openSheet(t('taxSet'), `<p class="small dim">${t('taxSetHint')}</p><div id="skr"></div><div class="two">${field(t('berater'), num('xBer', x.berater, 7))}${field(t('mandant'), num('xMan', x.mandant, 5))}</div>${errBox}
+    <h2>${t('accountsL')}</h2>${Object.keys(ACCOUNTS['03']).map(k => field(esc(({ cash: t('cash'), paypal: t('paypal'), income: t('a_income'), put: t('puts'), take: t('takes') })[k] ?? expCat(k)), num('acc-' + k, x.accounts[k] ?? '', 4))).join('')}`);
+  drawSkr();
+}
+function drawSkr() {
+  $('#skr').innerHTML = segRow(t('skr'), 'skr', [['03', 'SKR03'], ['04', 'SKR04']], draft.skr);
+  for (const k of Object.keys(ACCOUNTS['03'])) $('#acc-' + k).placeholder = defaultAccount(draft.skr, k, taxYear());
+}
+function saveTax() {
+  const berater = $('#xBer').value.trim(), mandant = $('#xMan').value.trim(), accounts = {}, { skr, go } = draft;
+  if (!/^\d{4,7}$/.test(berater) || +berater < 1001) return fail(t('errBerater'), $('#xBer'));
+  if (!/^\d{1,5}$/.test(mandant) || !+mandant) return fail(t('errMandant'), $('#xMan'));
+  for (const k of Object.keys(ACCOUNTS['03'])) {
+    const el = $('#acc-' + k), v = el.value.trim();
+    if (v && !/^[1-9]\d{3}$|^0[1-9]\d\d$/.test(v)) return fail(t('errAccount'), el);
+    if (v) accounts[k] = v;
+  }
+  if (commit(s => { s.profile.tax = { skr, berater, mandant, accounts }; })) { sheet.close(); render(); go ? runTax('datev').catch(e => { console.warn(e); toast(t('exportFail')); }) : toast(t('saved')); }
+}
 function openExport(mode, anchor) { if (sheet.open) sheet.close(); ui.x = { mode, anchor }; ui.tab = 'xport'; render(); scrollTo(0, 0); }
 // Auswahl des Zeitraums: Tag über Kalender, Monat und Jahr über Listen
 function periodPicker() {
@@ -358,6 +412,9 @@ function xport() {
       <div class="stack" style="margin-top:12px"><button class="btn primary" type="button" data-act="xgo" data-v="xlsx">${t('xlsx')}</button><button class="btn primary" type="button" data-act="xgo" data-v="pdf">${t('pdf')}</button><button class="btn" type="button" data-act="xgo" data-v="zip">${t('zip')}</button></div></section>
     <section class="card"><h2>${t('book')}</h2><p class="small dim">${t('bookHint')}</p><div class="rows">${row(t('bookEnd'), money(cashBook(state, r).end))}</div>
       <div class="actions" style="margin-top:12px"><button class="btn" type="button" data-act="xgo" data-v="book">${icon('xport')}Excel</button><button class="btn" type="button" data-act="xgo" data-v="bookpdf">${icon('xport')}PDF</button></div></section>
+    <section class="card"><h2>${t('tax')} ${taxYear()}</h2><p class="small dim">${t('taxHint')}</p><div class="stack" style="margin-top:12px">
+      <div class="actions"><button class="btn" type="button" data-act="xgo" data-v="euerpdf">${icon('xport')}${t('euerPdf')}</button><button class="btn" type="button" data-act="xgo" data-v="euerxlsx">${icon('xport')}${t('euerXlsx')}</button></div>
+      <button class="btn" type="button" data-act="xgo" data-v="datev">${icon('xport')}${t('datevGo')}</button></div><button class="link" type="button" data-act="tax-set">${t('taxSet')}</button></section>
     <section class="card">${segRow(t('remind'), 'remind', ['off', 'week', 'month'].map(k => [k, t('r_' + k)]), prefs.remind)}</section></div>`;
 }
 const periodKey = (mode, a) => mode === 'all' ? 'all' : mode === 'year' ? a.slice(0, 4) : mode === 'month' ? a.slice(0, 7) : mode === 'week' ? range('week', a).start : a;
@@ -470,14 +527,15 @@ let titleFont;   // Titelschrift für die PDFs; ohne sie nimmt das PDF die einge
 async function loadTitleFont() {
   try { const res = await fetch('fonts/italiana-latin-400-normal.ttf'); if (res.ok) titleFont ??= new Uint8Array(await res.arrayBuffer()); } catch { /* geht auch ohne */ }
 }
-function makePdf(title, mode, anchor, sheets) {
+function makePdf(title, mode, anchor, sheets, extra = []) {
   const p = state.profile, eur = new Intl.NumberFormat(locale(), { style: 'currency', currency: 'EUR' }), dat = new Intl.DateTimeFormat(locale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
   return pdf({ brand: firm() || 'Business', title, font: titleFont, sheets: sheets.flatMap(s => s.tables ? s.tables.map(x => ({ ...x, name: x.title === exportTitle(mode, anchor) ? t('x_sum') : x.title })) : [s]),
-    sub: [exportTitle(mode, anchor), [p.name, p.street, p.city].filter(Boolean).join(' · '), `${t('created')} ${dat.format(new Date())}`].filter(Boolean),
+    sub: [exportTitle(mode, anchor), ...extra, [p.name, p.street, p.city].filter(Boolean).join(' · '), `${t('created')} ${dat.format(new Date())}`].filter(Boolean),
     format: v => v.tag ?? (v.cents !== undefined ? eur.format(v.cents / 100) : v.date ? dat.format(toDate(v.date)) : String(v)),
     page: (n, m) => t('pageOf').replace('{n}', n).replace('{m}', m) });
 }
 async function runExport(kind, { mode, anchor } = ui.x) {
+  if (['euerpdf', 'euerxlsx', 'datev'].includes(kind)) return runTax(kind);
   const r = mode === 'all' ? ALL : range(mode, anchor), isBook = kind === 'book' || kind === 'bookpdf';
   if (kind !== 'xlsx' && kind !== 'book' && !titleFont) await loadTitleFont();
   if (isBook) {
@@ -881,6 +939,7 @@ async function saveSheet(btn) {
   }
   if (d.kind === 'closings') return saveClosing();
   if (d.kind === 'online') return saveOnline();
+  if (d.kind === 'tax') return saveTax();
   if (d.kind === 'shops') return saveShop();
   if (d.kind === 'cats') {
     const de = $('#fName').value.trim();
@@ -1073,6 +1132,7 @@ const actions = {
   'export-profile': () => { const p = draft.p; if (Object.keys(p).length && !commit(s => Object.assign(s.profile, p))) return; openExport('month', today()); },
   xmode: v => { ui.x.mode = v; render(); $(`[data-act=xmode][data-v=${v}]`).focus(); }, xmove: v => { ui.x.anchor = +v ? shift(ui.x.mode, ui.x.anchor, +v) : today(); render(); },
   xgo: async (v, _, b) => { b.disabled = true; try { await runExport(v); } catch (e) { console.warn(e); toast(t('exportFail')); } b.disabled = false; },
+  'tax-set': () => taxForm(), skr: v => { draft.skr = v; drawSkr(); $(`#skr [data-v="${v}"]`).focus(); },
   remind: v => { prefs.remind = v; savePrefs(); render(); $(`[data-act=remind][data-v=${v}]`).focus(); },
   due: () => openExport(prefs.remind, duePeriod()), 'due-done': () => { prefs.exported = range(prefs.remind, duePeriod()).end; savePrefs(); render(); },
   'edit-income': (_, id) => incomeForm(byId('income', id)), 'edit-expenses': (_, id) => expenseForm(byId('expenses', id)), 'edit-treatment': (_, id) => treatmentForm(byId('treatments', id)),

@@ -72,6 +72,7 @@ export function validate(s) {
     && s.online.every(c => isObj(c) && typeof c.id === 'string' && isDate(String(c.date)) && ['ppIn', 'ppOut', 'ppPut', 'ppTake'].every(k => Number.isSafeInteger(c[k])) && (c.counted == null || Number.isSafeInteger(c.counted)))
     && s.shops.every(x => isObj(x) && typeof x.id === 'string' && typeof x.name === 'string')
     && ['name', 'company', 'street', 'city', 'photo'].every(k => typeof s.profile[k] === 'string')
+    && (s.profile.tax === undefined || (isObj(s.profile.tax) && ['skr', 'berater', 'mandant'].every(k => typeof s.profile.tax[k] === 'string') && isObj(s.profile.tax.accounts)))
     && (s.deleted === undefined || (isObj(s.deleted) && Object.values(s.deleted).every(Number.isFinite)));
   if (!ok) throw new Error('invalid');
   return twoWays(movesFromClosings(s));
