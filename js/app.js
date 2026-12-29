@@ -86,7 +86,7 @@ function render() {
   document.documentElement.lang = lang;
   $('#title').textContent = t(ui.tab);
   $('#title').classList.toggle('as-is', ui.tab === 'kpi');   // „KPIs“ nicht in Großbuchstaben
-  $('#top').innerHTML = `<div class="firm">${esc(firm() || 'Beauty Book')}</div><button class="icon cloud" id="cloud" data-act="sync" hidden>${icon('cloud')}<i></i></button><button class="avatar" data-act="profile" aria-label="${t('profile')}">${avatar()}</button>`;
+  $('#top').innerHTML = `<div class="firm">${esc(firm() || 'Business')}</div><button class="icon cloud" id="cloud" data-act="sync" hidden>${icon('cloud')}<i></i></button><button class="avatar" data-act="profile" aria-label="${t('profile')}">${avatar()}</button>`;
   $('#nav').innerHTML = ['overview', 'income', 'expenses', 'till', 'kpi', 'treatments', 'xport'].map(k =>
     `<button data-act="tab" data-v="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${t(k)}</span></button>`).join('');
   drawCloud();
@@ -469,7 +469,7 @@ async function loadTitleFont() {
 }
 function makePdf(title, mode, anchor, sheets) {
   const p = state.profile, eur = new Intl.NumberFormat(locale(), { style: 'currency', currency: 'EUR' }), dat = new Intl.DateTimeFormat(locale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
-  return pdf({ brand: firm() || 'Beauty Book', title, font: titleFont, sheets: sheets.flatMap(s => s.tables ? s.tables.map(x => ({ ...x, name: x.title === exportTitle(mode, anchor) ? t('x_sum') : x.title })) : [s]),
+  return pdf({ brand: firm() || 'Business', title, font: titleFont, sheets: sheets.flatMap(s => s.tables ? s.tables.map(x => ({ ...x, name: x.title === exportTitle(mode, anchor) ? t('x_sum') : x.title })) : [s]),
     sub: [exportTitle(mode, anchor), [p.name, p.street, p.city].filter(Boolean).join(' · '), `${t('created')} ${dat.format(new Date())}`].filter(Boolean),
     format: v => v.tag ?? (v.cents !== undefined ? eur.format(v.cents / 100) : v.date ? dat.format(toDate(v.date)) : String(v)),
     page: (n, m) => t('pageOf').replace('{n}', n).replace('{m}', m) });
@@ -481,7 +481,7 @@ async function runExport(kind, { mode, anchor } = ui.x) {
     if (await deliver(kind === 'book' ? workbook(bookSheets(r), firm()) : makePdf(t('book'), mode, anchor, bookSheets(r)), `${slug(t('book')).toLowerCase()}-${periodKey(mode, anchor)}.${kind === 'book' ? 'xlsx' : 'pdf'}`) !== false) toast(t('saved'));
     return;
   }
-  const { sheets, exp, files } = buildExport(r, exportTitle(mode, anchor)), name = `beautybook-${periodKey(mode, anchor)}`;
+  const { sheets, exp, files } = buildExport(r, exportTitle(mode, anchor)), name = `business-${periodKey(mode, anchor)}`;
   // Im PDF ohne die Gesamtliste, denn Einnahmen und Ausgaben stehen dort schon getrennt, und ohne Preisliste
   const doc = kind === 'xlsx' ? null : makePdf('', mode, anchor, sheets.filter(s => ![t('bookings'), t('treatments')].includes(s.name)));
   const book = workbook(sheets, firm());
@@ -1010,7 +1010,7 @@ async function backup() {
     const r = await store.getReceipt(e.receipt.id);
     if (r) receipts.push({ id: r.id, type: r.type, name: r.name, data: await b64(r.buf) });
   }
-  await deliver(new Blob([JSON.stringify({ app: 'beautybook', state, receipts })], { type: 'application/json' }), `beautybook-${today()}.json`);
+  await deliver(new Blob([JSON.stringify({ app: 'beautybook', state, receipts })], { type: 'application/json' }), `business-${today()}.json`);
 }
 async function restore(file) {
   let next, receipts;
