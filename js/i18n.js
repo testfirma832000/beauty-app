@@ -87,7 +87,7 @@ export const T = {
   noIncome: ['Noch keine Einnahmen in diesem Monat.', 'No income this month yet.'], noExpenses: ['Noch keine Ausgaben in diesem Monat.', 'No expenses this month yet.'], noEntries: ['Keine Einträge in diesem Zeitraum.', 'No entries in this period.'],
   perDay: ['Verlauf nach Tagen', 'By day'], perWeek: ['Verlauf nach Wochen', 'By week'], perMonth: ['Verlauf nach Monaten', 'By month'], table: ['Als Tabelle', 'As table'], period: ['Zeitraum', 'Period'],
   topTreatments: ['Behandlungen', 'Treatments'], byCat: ['Ausgaben nach Kategorie', 'Expenses by category'], entries: ['Einträge', 'Entries'], cw: ['KW', 'Week'],
-  profile: ['Mein Konto', 'My account'], photo: ['Foto wählen', 'Choose photo'], company: ['Firma', 'Business'], street: ['Straße und Hausnummer', 'Street and number'], city: ['PLZ und Ort', 'Postcode and city'],
+  profile: ['Mein Konto', 'My account'], photo: ['Foto wählen', 'Choose photo'], company: ['Firma', 'Business'], companyHint: ['Titel in App und Exporten', 'title in app and exports'], street: ['Straße und Hausnummer', 'Street and number'], city: ['PLZ und Ort', 'Postcode and city'],
   privacy: ['Diese Angaben bleiben nur auf diesem Gerät.', 'These details stay on this device only.'],
   look: ['Darstellung', 'Appearance'], language: ['Sprache', 'Language'], theme: ['Design', 'Theme'], auto: ['Auto', 'Auto'], light: ['Hell', 'Light'], dark: ['Dunkel', 'Dark'],
   sync: ['Geräte-Abgleich', 'Device sync'], syncIntro: ['Hält mehrere Geräte auf demselben Stand und sichert alles in deinem privaten GitHub-Repository.', 'Keeps several devices up to date and backs everything up in your private GitHub repository.'],

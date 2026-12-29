@@ -74,16 +74,20 @@ function avatar() {
   return ini ? esc(ini) : '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/></svg>';
 }
 
+// Firmenname aus „Mein Konto“, steht als Titel in der App und in den Exporten
+const firm = () => state.profile.company.trim();
 function applyTheme() {
   document.documentElement.dataset.theme = prefs.theme;
   const dark = prefs.theme === 'dark' || (prefs.theme === 'auto' && matchMedia('(prefers-color-scheme:dark)').matches);
-  $('meta[name=theme-color]').content = dark ? '#171215' : '#f5f0ed';
+  $('meta[name=theme-color]').content = dark ? '#120d0b' : '#4b3d35';
 }
 
 function render() {
   document.documentElement.lang = lang;
-  $('#top').innerHTML = `<h1>${t(ui.tab)}</h1><span class="grow"></span><button class="icon cloud" id="cloud" data-act="sync" hidden>${icon('cloud')}<i></i></button><button class="avatar" data-act="profile" aria-label="${t('profile')}">${avatar()}</button>`;
-  $('#nav').innerHTML = `<div class="brand"><img src="icons/icon.svg" width="32" height="32" alt="">Beauty Book</div>` + ['overview', 'income', 'expenses', 'till', 'kpi', 'treatments', 'xport'].map(k =>
+  $('#title').textContent = t(ui.tab);
+  $('#title').classList.toggle('as-is', ui.tab === 'kpi');   // „KPIs“ nicht in Großbuchstaben
+  $('#top').innerHTML = `<div class="firm">${esc(firm() || 'Beauty Book')}</div><button class="icon cloud" id="cloud" data-act="sync" hidden>${icon('cloud')}<i></i></button><button class="avatar" data-act="profile" aria-label="${t('profile')}">${avatar()}</button>`;
+  $('#nav').innerHTML = ['overview', 'income', 'expenses', 'till', 'kpi', 'treatments', 'xport'].map(k =>
     `<button data-act="tab" data-v="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${t(k)}</span></button>`).join('');
   drawCloud();
   main.innerHTML = { overview, income: () => ledger('income'), expenses: () => ledger('expenses'), till, kpi, treatments, xport }[ui.tab]();
@@ -459,23 +463,28 @@ function bookSheets(r) {
   ]);
 }
 const exportTitle = (mode, anchor) => mode === 'all' ? t('everything') : periodTitle(mode, anchor);
+let titleFont;   // Titelschrift für die PDFs; ohne sie nimmt das PDF die eingebaute Schrift
+async function loadTitleFont() {
+  try { const res = await fetch('fonts/italiana-latin-400-normal.ttf'); if (res.ok) titleFont ??= new Uint8Array(await res.arrayBuffer()); } catch { /* geht auch ohne */ }
+}
 function makePdf(title, mode, anchor, sheets) {
   const p = state.profile, eur = new Intl.NumberFormat(locale(), { style: 'currency', currency: 'EUR' }), dat = new Intl.DateTimeFormat(locale(), { day: '2-digit', month: '2-digit', year: 'numeric' });
-  return pdf({ title, sheets: sheets.flatMap(s => s.tables ? s.tables.map(x => ({ ...x, name: x.title === exportTitle(mode, anchor) ? t('x_sum') : x.title })) : [s]),
-    sub: [exportTitle(mode, anchor), [p.company, p.name, p.street, p.city].filter(Boolean).join(' · '), `${t('created')} ${dat.format(new Date())}`].filter(Boolean),
+  return pdf({ brand: firm() || 'Beauty Book', title, font: titleFont, sheets: sheets.flatMap(s => s.tables ? s.tables.map(x => ({ ...x, name: x.title === exportTitle(mode, anchor) ? t('x_sum') : x.title })) : [s]),
+    sub: [exportTitle(mode, anchor), [p.name, p.street, p.city].filter(Boolean).join(' · '), `${t('created')} ${dat.format(new Date())}`].filter(Boolean),
     format: v => v.tag ?? (v.cents !== undefined ? eur.format(v.cents / 100) : v.date ? dat.format(toDate(v.date)) : String(v)),
     page: (n, m) => t('pageOf').replace('{n}', n).replace('{m}', m) });
 }
 async function runExport(kind, { mode, anchor } = ui.x) {
   const r = mode === 'all' ? ALL : range(mode, anchor), isBook = kind === 'book' || kind === 'bookpdf';
+  if (kind !== 'xlsx' && kind !== 'book' && !titleFont) await loadTitleFont();
   if (isBook) {
-    if (await deliver(kind === 'book' ? workbook(bookSheets(r)) : makePdf(t('book'), mode, anchor, bookSheets(r)), `${slug(t('book')).toLowerCase()}-${periodKey(mode, anchor)}.${kind === 'book' ? 'xlsx' : 'pdf'}`) !== false) toast(t('saved'));
+    if (await deliver(kind === 'book' ? workbook(bookSheets(r), firm()) : makePdf(t('book'), mode, anchor, bookSheets(r)), `${slug(t('book')).toLowerCase()}-${periodKey(mode, anchor)}.${kind === 'book' ? 'xlsx' : 'pdf'}`) !== false) toast(t('saved'));
     return;
   }
   const { sheets, exp, files } = buildExport(r, exportTitle(mode, anchor)), name = `beautybook-${periodKey(mode, anchor)}`;
   // Im PDF ohne die Gesamtliste, denn Einnahmen und Ausgaben stehen dort schon getrennt, und ohne Preisliste
-  const doc = kind === 'xlsx' ? null : makePdf('Beauty Book', mode, anchor, sheets.filter(s => ![t('bookings'), t('treatments')].includes(s.name)));
-  const book = workbook(sheets);
+  const doc = kind === 'xlsx' ? null : makePdf('', mode, anchor, sheets.filter(s => ![t('bookings'), t('treatments')].includes(s.name)));
+  const book = workbook(sheets, firm());
   let blob = kind === 'pdf' ? doc : book, missing = 0;
   if (kind === 'zip') {
     const out = [{ name: `${name}.xlsx`, data: new Uint8Array(await book.arrayBuffer()) }, { name: `${name}.pdf`, data: new Uint8Array(await doc.arrayBuffer()) }];
@@ -853,7 +862,7 @@ function profileForm() {
   draft = draft?.kind === 'profile' ? draft : { kind: 'profile', p: {} };   // p enthält nur, was von Hand geändert wurde
   const p = { ...state.profile, ...draft.p };
   openSheet(t('profile'), `<div class="me"><span class="avatar" id="pa">${avatar()}</span><div class="actions">${fileBtn(t('photo'), 'cam', 'data-file="photo" accept="image/*"')}${state.profile.photo ? `<button class="btn danger" type="button" data-act="drop-photo">${t('remove')}</button>` : ''}</div></div>
-    ${[['name', 'name'], ['company', 'organization'], ['street', 'address-line1'], ['city', 'address-level2']].map(([k, ac]) => field(t(k), input('p-' + k, p[k], `data-p="${k}" autocomplete="${ac}" maxlength="120"`))).join('')}${errBox}
+    ${[['name', 'name'], ['company', 'organization', 'companyHint'], ['street', 'address-line1'], ['city', 'address-level2']].map(([k, ac, hint]) => field(t(k) + (hint ? ` (${t(hint)})` : ''), input('p-' + k, p[k], `data-p="${k}" autocomplete="${ac}" maxlength="${hint ? 40 : 120}"`))).join('')}${errBox}
     <p class="small dim">${t(cloud.connected() ? 'privacySync' : 'privacy')}</p>
     <h2>${t('look')}</h2>${segRow(t('theme'), 'theme', ['auto', 'light', 'dark'].map(k => [k, t(k)]), prefs.theme)}${segRow(t('language'), 'lang', [['de', 'Deutsch'], ['en', 'English']], prefs.lang)}
     <h2>${t('sync')}</h2><div class="stack" id="syncBox">${syncBox()}</div>

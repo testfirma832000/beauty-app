@@ -16,6 +16,8 @@ export function encode(text) {
   }
   return out;
 }
+// Titelschrift Italiana (SIL Open Font License, siehe fonts/italiana-OFL.txt)
+const TW = '299 282 324 600 583 653 900 100 300 300 556 654 92 400 110 491 646 399 439 375 444 348 500 414 540 500 250 250 569 739 569 431 1070 622 570 617 622 525 503 649 591 318 293 601 480 794 593 720 572 720 601 515 490 629 590 846 551 533 545 430 600 430 560 437 299 519 520 481 598 499 255 511 556 243 231 437 233 800 526 560 530 521 359 422 334 526 470 790 508 486 468 400 284 399 588 0 0 0 260 0 400 330 0 0 401 0 0 436 767 0 0 0 0 260 260 353 353 474 601 701 600 499 0 436 0 0 0 0 0 282 481 502 500 680 250 500 500 833 401 694 600 0 599 500 378 676 332 300 300 496 573 118 260 241 375 694 700 751 770 500 622 622 622 622 622 622 694 617 480 480 480 480 318 318 318 318 654 593 720 720 720 720 720 632 720 554 554 554 554 533 572 584 519 519 519 543 519 519 746 481 499 499 499 499 215 215 265 346 557 526 560 560 560 560 560 768 560 526 526 526 526 486 520 486'.split(' ').map(Number), TDESC = '/FontBBox[-81 -250 978 928]/Ascent 928/Descent -250';
 const width = (codes, size, bold) => codes.reduce((n, c) => n + W[bold ? 1 : 0][c - 32], 0) * size / 1000;
 
 // Trennbare Teile: an Leerzeichen und nach Bindestrichen zwischen Buchstaben (PayPal-|Einnahmen)
@@ -55,18 +57,30 @@ const PW = 841.89, PH = 595.28, M = 34, SIZE = 7.5, LEAD = 9.5, PAD = 4;
 const empty = v => v == null || v === '' || (typeof v === 'object' && 'cents' in v && v.cents == null);
 const hex = codes => '<' + codes.map(c => c.toString(16).padStart(2, '0')).join('') + '>';
 
-// doc: { title, sub: [], sheets: [{ name, widths, head, rows, total }], format(value) -> Text, page(n, gesamt) -> Text }
-export function pdf({ title, sub = [], sheets, format, page }) {
+// doc: { brand, font (Titelschrift als Bytes, optional), title, sub: [], sheets: [{ name, widths, head, rows, total }], format(value) -> Text, page(n, gesamt) -> Text }
+export function pdf({ brand, font: face, title, sub = [], sheets, format, page }) {
   const pages = [];
   let ops, y;
   const f = n => +n.toFixed(2);
-  const put = (codes, x, yy, size, bold, color = '0.18 0.14 0.15') => { if (codes.length) ops.push(`BT /F${bold ? 2 : 1} ${size} Tf ${color} rg ${f(x)} ${f(yy)} Td ${hex(codes)} Tj ET`); };
+  const put = (codes, x, yy, size, bold, color = '0.15 0.11 0.09') => { if (codes.length) ops.push(`BT /F${bold ? 2 : 1} ${size} Tf ${color} rg ${f(x)} ${f(yy)} Td ${hex(codes)} Tj ET`); };
+  // Titel in der Titelschrift: mit Sperrung (gap) und auf Wunsch mittig
+  const has = codes => face && codes.every(c => TW[c - 32]);   // sonst fehlt der Titelschrift ein Zeichen
+  const wide = (codes, size, gap) => (has(codes) ? codes.reduce((n, c) => n + TW[c - 32], 0) * size / 1000 : width(codes, size, true)) + gap * (codes.length - 1);
+  const head1 = (text, x, yy, size, { gap = 0, center, color = '0.15 0.11 0.09' } = {}) => {
+    const codes = encode(text); if (!codes.length) return;
+    ops.push(`BT /${has(codes) ? 'F3' : 'F2'} ${f(size)} Tf ${gap} Tc ${color} rg ${f(center ? (PW - wide(codes, size, gap)) / 2 : x)} ${f(yy)} Td ${hex(codes)} Tj 0 Tc ET`);
+  };
   const rect = (x, yy, w, h, color) => ops.push(`${color} rg ${f(x)} ${f(yy)} ${f(w)} ${f(h)} re f`);
   const newPage = () => { ops = []; pages.push(ops); y = PH - M; };
   newPage();
-  put(encode(title), M, y - 16, 18, true); y -= 24;
-  for (const s of sub) for (const l of wrap(s, PW - 2 * M, 9)) { put(l, M, y - 9, 9, false, '0.42 0.36 0.38'); y -= 12.5; }
-  y -= 6;
+  // Kopf wie die Preisliste: dunkles Band mit dem Firmennamen, darunter mittig Titel und Angaben
+  rect(0, PH - 62, PW, 62, '0.294 0.239 0.208');
+  const size = Math.min(26, 26 * (PW - 2 * M) / wide(encode(brand), 26, 5));
+  head1(brand, 0, PH - 40, size, { gap: 5 * size / 26, center: true, color: '0.95 0.93 0.91' });
+  y = PH - 74;
+  if (title) { head1(title, 0, y - 16, 17, { gap: 0.6, center: true }); y -= 24; }
+  for (const s of sub) for (const l of wrap(s, PW - 2 * M, 9)) { put(l, (PW - width(l, 9, false)) / 2, y - 9, 9, false, '0.41 0.35 0.31'); y -= 12.5; }
+  y -= 14;
 
   for (const s of sheets) {
     // Spalten ohne Inhalt weglassen, damit die übrigen mehr Platz haben
@@ -81,12 +95,12 @@ export function pdf({ title, sub = [], sheets, format, page }) {
     const draw = (c, { bold, fill, line, src }) => {
       const h = high(c); let x = M;
       if (fill) rect(M, y - h, PW - 2 * M, h, fill);
-      if (line) rect(M, y, PW - 2 * M, 0.8, '0.42 0.29 0.34');
+      if (line) rect(M, y, PW - 2 * M, 0.8, '0.6 0.51 0.43');
       c.forEach((lines, n) => { const tone = src?.[cols[n]]?.tone; if (tone) rect(x + 1, y - h + 1, ws[n] - 2, h - 2, rgb(tone)); lines.forEach((l, k) => put(l, right[n] ? x + ws[n] - PAD - width(l, SIZE, bold) : x + PAD, y - PAD - SIZE + 0.8 - k * LEAD, SIZE, bold)); x += ws[n]; });
       y -= h;
     };
     const head = cells(s.head, true), first = s.rows.length ? high(cells(s.rows[0])) : 0;
-    const header = more => { put(encode(s.name + (more ? ' …' : '')), M, y - 11, 12, true); y -= 18; draw(head, { bold: true, fill: '0.94 0.88 0.88' }); };
+    const header = more => { head1(s.name + (more ? ' …' : ''), M, y - 11, 14); y -= 18; draw(head, { bold: true, fill: '0.867 0.827 0.784' }); };
     // Passt die Tabelle auf eine Seite, aber nicht mehr auf diese, dann auf einer neuen beginnen
     const whole = 18 + high(head) + all.reduce((n, r) => n < PH ? n + high(cells(r)) : n, 0), room = y - M - 14;
     if (room < 18 + high(head) + first + 20 || (whole > room && whole < PH - 2 * M - 14)) newPage();
@@ -94,21 +108,27 @@ export function pdf({ title, sub = [], sheets, format, page }) {
     s.rows.forEach((r, k) => {
       const c = cells(r);
       if (y - high(c) < M + 14) { newPage(); header(true); }
-      draw(c, { src: r, fill: k % 2 ? '0.975 0.96 0.955' : '' });
+      draw(c, { src: r, fill: k % 2 ? '0.965 0.95 0.93' : '' });
     });
     if (s.total) { const c = cells(s.total, true); if (y - high(c) < M + 14) { newPage(); header(true); } draw(c, { bold: true, line: true }); }
     y -= 20;
   }
-  pages.forEach((p, n) => { ops = p; const l = encode(page(n + 1, pages.length)); put(l, PW - M - width(l, 8, false), M - 8, 8, false, '0.42 0.36 0.38'); });
+  pages.forEach((p, n) => { ops = p; const l = encode(page(n + 1, pages.length)); put(l, PW - M - width(l, 8, false), M - 8, 8, false, '0.41 0.35 0.31'); if (n) head1(brand, 0, M - 8, 9, { gap: 1.6, center: true, color: '0.41 0.35 0.31' }); });
 
   // Objekte: 1 Katalog, 2 Seitenbaum, 3/4 Schriften, 5 Info, danach je Seite Seite + Inhalt
   const font = name => `<</Type/Font/Subtype/Type1/BaseFont/${name}/Encoding/WinAnsiEncoding>>`;
   const utf16 = s => '<FEFF' + [...Array(s.length).keys()].map(i => s.charCodeAt(i).toString(16).padStart(4, '0')).join('') + '>';
-  const objs = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => `${6 + 2 * i} 0 R`).join(' ')}]>>`, font('Helvetica'), font('Helvetica-Bold'), `<</Title ${utf16(title)}>>`];
+  const objs = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_, i) => `${6 + 2 * i} 0 R`).join(' ')}]>>`, font('Helvetica'), font('Helvetica-Bold'), `<</Title ${utf16([brand, title].filter(Boolean).join(' – '))}>>`];
   pages.forEach((p, i) => {
     const body = p.join('\n');
-    objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PW} ${PH}]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ${7 + 2 * i} 0 R>>`, `<</Length ${body.length}>>\nstream\n${body}\nendstream`);
+    objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PW} ${PH}]/Resources<</Font<</F1 3 0 R/F2 4 0 R${face ? `/F3 ${6 + 2 * pages.length} 0 R` : ''}>>>>/Contents ${7 + 2 * i} 0 R>>`, `<</Length ${body.length}>>\nstream\n${body}\nendstream`);
   });
+  if (face) {
+    const n = 6 + 2 * pages.length, data = [...face].map(b => b.toString(16).padStart(2, '0')).join('') + '>';
+    objs.push(`<</Type/Font/Subtype/TrueType/BaseFont/Italiana-Regular/FirstChar 32/LastChar 255/Widths[${TW.join(' ')}]/Encoding/WinAnsiEncoding/FontDescriptor ${n + 1} 0 R>>`,
+      `<</Type/FontDescriptor/FontName/Italiana-Regular/Flags 32${TDESC}/ItalicAngle 0/CapHeight 700/StemV 60/FontFile2 ${n + 2} 0 R>>`,
+      `<</Length ${data.length}/Length1 ${face.length}/Filter/ASCIIHexDecode>>\nstream\n${data}\nendstream`);
+  }
   let out = '%PDF-1.4\n';
   const at = objs.map((o, i) => { const pos = out.length; out += `${i + 1} 0 obj\n${o}\nendobj\n`; return pos; }), xref = out.length;
   out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${at.map(p => String(p).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size ${objs.length + 1}/Root 1 0 R/Info 5 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
