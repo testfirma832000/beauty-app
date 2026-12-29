@@ -76,6 +76,8 @@ function avatar() {
 
 // Firmenname aus „Mein Konto“, steht als Titel in der App und in den Exporten
 const firm = () => state.profile.company.trim();
+// Lange Doppelnamen dürfen nach dem Schrägstrich umbrechen
+const slashWrap = s => s.replace('/', '/<wbr>');
 function applyTheme() {
   document.documentElement.dataset.theme = prefs.theme;
   const dark = prefs.theme === 'dark' || (prefs.theme === 'auto' && matchMedia('(prefers-color-scheme:dark)').matches);
@@ -84,11 +86,12 @@ function applyTheme() {
 
 function render() {
   document.documentElement.lang = lang;
-  $('#title').textContent = t(ui.tab);
+  $('#title').innerHTML = slashWrap(t(ui.tab));
+  $('#title').classList.toggle('long', t(ui.tab).length > 16);
   $('#title').classList.toggle('as-is', ui.tab === 'kpi');   // „KPIs“ nicht in Großbuchstaben
   $('#top').innerHTML = `<div class="firm">${esc(firm() || 'Business')}</div><button class="icon cloud" id="cloud" data-act="sync" hidden>${icon('cloud')}<i></i></button><button class="avatar" data-act="profile" aria-label="${t('profile')}">${avatar()}</button>`;
   $('#nav').innerHTML = ['overview', 'income', 'expenses', 'till', 'kpi', 'treatments', 'xport'].map(k =>
-    `<button data-act="tab" data-v="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${t(k)}</span></button>`).join('');
+    `<button data-act="tab" data-v="${k}" ${ui.tab === k ? 'aria-current="page"' : ''}>${icon(k)}<span>${t(k).replace('/', '/<br>')}</span></button>`).join('');
   drawCloud();
   main.innerHTML = { overview, income: () => ledger('income'), expenses: () => ledger('expenses'), till, kpi, treatments, xport }[ui.tab]();
 }
@@ -125,7 +128,7 @@ async function connectSync(btn) {
 }
 
 const fab = (...acts) => `<div class="fabs">${acts.map(([act, label, ic = 'plus'], i) =>
-  `<button class="btn ${i === acts.length - 1 ? 'primary' : ''}" data-act="${act}">${icon(ic)}${t(label)}</button>`).join('')}</div>`;
+  `<button class="btn ${i === acts.length - 1 ? 'primary' : ''}" data-act="${act}">${icon(ic)}<span>${slashWrap(t(label))}</span></button>`).join('')}</div>`;
 
 function periodTitle(mode, a) {
   const { start, end } = range(mode, a);
@@ -431,7 +434,7 @@ function buildExport(r, title) {
     { name: t('vouchers'), widths: [14, 18, 12, 40, 11, 14, 14, 14, 34], head: [t('vNoL'), t('x_state'), t('vSold'), t('name'), t('customer'), t('x_value'), t('vDone'), t('vBalance'), t('x_usedOn')],
       rows: vouchers(state).map(v => [v.no, v.left <= 0 ? TAG(t('vDone'), 'cash') : TAG(t(v.used ? 'x_part' : 'vOpenN'), v.used ? 'vou' : 'in'), D(v.date), treatName(v), v.kid ?? '', M(v.cents), M(v.used), M(v.left), v.uses.map(u => shortDate(u.date)).join(', ')]),
       total: [t('total'), '', '', '', '', ...['cents', 'used', 'left'].map(k => M(vouchers(state).reduce((n, v) => n + v[k], 0)))] },
-    ...(r === ALL ? [{ name: t('treatments'), widths: [28, 44, 12, 12], head: [t('topic'), t('name'), t('price'), 'min'], rows: topics(false).flatMap(c => state.treatments.filter(x => topicOf(x) === c.id).map(x => [tr(c), treatName(x), M(x.cents), x.min || ''])) }] : []),
+    ...(r === ALL ? [{ name: t('x_treatments'), widths: [28, 44, 12, 12], head: [t('topic'), t('name'), t('price'), 'min'], rows: topics(false).flatMap(c => state.treatments.filter(x => topicOf(x) === c.id).map(x => [tr(c), treatName(x), M(x.cents), x.min || ''])) }] : []),
     moreSheet(r, inc),
   ];
   return { sheets: filled(sheets), exp, files };
@@ -483,7 +486,7 @@ async function runExport(kind, { mode, anchor } = ui.x) {
   }
   const { sheets, exp, files } = buildExport(r, exportTitle(mode, anchor)), name = `business-${periodKey(mode, anchor)}`;
   // Im PDF ohne die Gesamtliste, denn Einnahmen und Ausgaben stehen dort schon getrennt, und ohne Preisliste
-  const doc = kind === 'xlsx' ? null : makePdf('', mode, anchor, sheets.filter(s => ![t('bookings'), t('treatments')].includes(s.name)));
+  const doc = kind === 'xlsx' ? null : makePdf('', mode, anchor, sheets.filter(s => ![t('bookings'), t('x_treatments')].includes(s.name)));
   const book = workbook(sheets, firm());
   let blob = kind === 'pdf' ? doc : book, missing = 0;
   if (kind === 'zip') {
@@ -857,7 +860,7 @@ function treatmentForm(x, cat) {
     <details ${lang === 'en' && x ? 'open' : ''}><summary>${t('english')} (${t('optional')})</summary><div class="stack">${field(t('nameEn'), input('fNameEn', x?.en ?? '', 'maxlength="100"'))}${field(t('descEn'), `<textarea class="inp" id="fDescEn" maxlength="1000">${esc(x?.den ?? '')}</textarea>`)}</div></details>`, { del: !!x });
 }
 
-const segRow = (label, act, opts, cur) => `<div><p class="dim" style="margin-bottom:4px">${label}</p><div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${cur === v}">${String(l).replace('/O', '/<wbr>O').replace('/o', '/<wbr>o')}</button>`).join('')}</div></div>`;
+const segRow = (label, act, opts, cur) => `<div><p class="dim" style="margin-bottom:4px">${label}</p><div class="seg" role="group" aria-label="${label}">${opts.map(([v, l]) => `<button type="button" data-act="${act}" data-v="${v}" aria-pressed="${cur === v}">${String(l).replace(/\/(?=[OoPp])/, '/<wbr>')}</button>`).join('')}</div></div>`;
 function profileForm() {
   draft = draft?.kind === 'profile' ? draft : { kind: 'profile', p: {} };   // p enthält nur, was von Hand geändert wurde
   const p = { ...state.profile, ...draft.p };
