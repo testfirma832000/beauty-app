@@ -6,7 +6,7 @@ import { stamp } from './merge.js';
 import * as cloud from './sync.js';
 import { dayTotals, lastEnd, closingSums, onlineSums, voucherDay, isStale, cashDays, cashBook, takings, deposits, flows, FIELDS, ONLINE } from './cash.js';
 import { sales, vendors, vendorKey, customers, byMonth } from './kpi.js';
-import { euer, datev, defaultAccount, taxReady, ACCOUNTS } from './tax.js';
+import { euer, datev, defaultAccount, defaultRate, taxReady, taxLines, vatOn, ratesAt, rateOk, RATES, rateMissing, yearRange, ACCOUNTS } from './tax.js';
 import { vouchers, voucherId, nextNo, noTaken, numberMissing } from './vouchers.js';
 import { pdf } from './pdf.js';
 import { workbook, zip } from './xlsx.js';
@@ -334,57 +334,91 @@ function saveOnline() {
 const ALL = { start: '0000-01-01', end: '9999-12-31' };
 const xrange = () => ui.x.mode === 'all' ? ALL : range(ui.x.mode, ui.x.anchor);
 const taxYear = () => +(ui.x.mode === 'all' ? today() : ui.x.anchor).slice(0, 4);
-function euerSheets(year) {
-  const x = euer(state, year), W = [46, 16, 60], head = [t('x_what'), t('amount'), t('u_form')], hint = [t('x_what'), t('amount'), t('x_hint')], count = (l, n) => [l, n, ''];
-  return [{ name: `${t('euer').length > 31 ? 'EÜR' : t('euer')}`, widths: W, tables: [
-    { title: t('u_in'), widths: W, head, rows: [[t('u_services'), M(x.services), t('u_ku')], [t('x_soldV'), M(x.vouchers), t('u_ku')], [t('tip'), M(x.tips), t('u_ku')]], total: [t('total'), M(x.income), ''] },
-    { title: t('u_out'), widths: W, head, rows: Object.keys(EXPENSE_CATS).map(k => [expCat(k), M([...x.cats].filter(([c]) => (EXPENSE_CATS[c] ? c : 'other') === k).reduce((n, [, v]) => n + v.cents, 0)), t('f_' + k)]), total: [t('total'), M(x.expenses), ''] },
+const pct = n => `${String(n).replace('.', lang === 'en' ? '.' : ',')} %`;
+const noRate = () => inRange(state.expenses, yearRange(taxYear())).filter(e => rateMissing(state.profile.tax, e)).sort(byDate);
+function noRateSheet() {
+  draft = { kind: 'norate' };
+  openSheet(t('noRate'), `<p class="small dim">${t('noRateH')}</p><div class="card rows">${noRate().map(e => entryRow('expenses', e, true)).join('')}</div>`, { save: false });
+}
+function taxSheets(year) {
+  const tax = state.profile.tax, x = euer(state, year, tax), vat = vatOn(tax, `${year}-12-31`), full = vatOn(tax, `${year}-01-01`), redeem = tax.vouchers === 'redeem';
+  const W = [46, 16, 60], head = [t('x_what'), t('amount'), t('u_form')], hint = [t('x_what'), t('amount'), t('x_hint')], how = full ? t('u_ust') : vat ? `${t('u_ku')} / ${t('u_ust')}` : t('u_ku');
+  const l = taxLines(state, year, tax);
+  const VW = [30, 20, 20, 20, 20], only19 = [...l.income, ...l.expenses].every(x => x.kind !== 'income' || !x.rate || x.rate === 19), vh = c => [c, t(only19 ? 'u_net' : 'u_net0'), t('u_vat'), t('u_input'), t('u_due')], vr = (c, p) => [c, M(p.net), M(p.vat), M(p.input), M(p.due)];
+  const known = c => (EXPENSE_CATS[c] ? c : 'other');
+  return [{ name: t('euerName'), widths: W, tables: [
+    { title: t('u_in'), widths: W, head, rows: [[t('u_services'), M(x.services), how], [t('x_soldV'), M(x.vouchers), vat && redeem ? t('u_redeemH') : how], [t('tip'), M(x.tips), how], ...(vat ? [[t('u_vatIn'), M(x.vatIn), t('u_vatIn')]] : [])], total: [t('total'), M(x.income), ''] },
+    { title: t('u_out'), widths: W, head, rows: [...Object.keys(EXPENSE_CATS).filter(k => k !== 'vat' || vat || x.cats.has('vat')).map(k => [expCat(k), M([...x.cats].filter(([c]) => known(c) === k).reduce((n, [, v]) => n + v, 0)), t('f_' + k)]), ...(vat ? [[t('u_vatOut'), M(x.vatOut), t('u_vatOut')]] : [])], total: [t('total'), M(x.expenses), ''] },
     { title: t('u_res'), widths: W, head: [t('x_what'), t('amount'), ''], rows: [[t('u_in'), M(x.income), ''], [t('u_out'), M(-x.expenses), '']], total: [t('u_total'), M(x.profit), ''] },
     { title: t('u_months'), widths: [46, 16, 16, 16], head: [t('u_month'), t('income'), t('expenses'), t('profit')], rows: x.months.map(m => [fmt(m.month, { month: 'long' }), M(m.income), M(m.expenses), M(m.income - m.expenses)]), total: [t('total'), M(x.income), M(x.expenses), M(x.profit)] },
     { title: t('u_info'), widths: W, head: hint, rows: [[t('puts'), M(x.puts), t('putHint')], [t('takes'), M(x.takes), t('takeHint')], [t('x_paidV'), M(x.redeemed), t('x_paidVh')], [t('tipsOut'), M(x.tipsOut), t('tipsOutHint')], [t('u_diff'), M(x.diff), t('u_diffH')]] },
     ...(x.big.length ? [{ title: t('u_big'), widths: W, head: hint, rows: x.big.map(e => [`${shortDate(e.date)} · ${expText(e)}`, M(e.cents), t('u_bigH')]) }] : []),
-    { title: t('u_check'), widths: W, head: hint, rows: [[t('u_limit'), M(x.income), t('u_limitH')], [`${t('u_noReceipt')}: ${x.noReceipt}`, '', ''], [`${t('u_noPay')}: ${x.noPay}`, '', '']] },
-  ] }];
+    { title: t('u_check'), widths: W, head: hint, rows: [...(full ? [] : [[t('u_limit'), M(x.income), t('u_limitH')]]), ...(vat ? [[`${t('noRate')}: ${x.noRate.length}`, '', ''], [t('u_ten'), '', t('u_tenH')]] : []), [`${t('u_noReceipt')}: ${x.noReceipt}`, '', ''], [`${t('u_noPay')}: ${x.noPay}`, '', '']] },
+  ] }, ...(vat ? [{ name: t('vat'), widths: VW, tables: [
+    { title: t('u_vatM'), widths: VW, head: vh(t('u_month')), rows: x.months.map(m => vr(fmt(m.month, { month: 'long' }), m)), total: vr(t('total'), x.all) },
+    { title: t('u_vatQ'), widths: VW, head: vh(t('u_quarter')), rows: x.quarters.map((p, i) => vr(`${i + 1}. ${t('u_quarter')}`, p)), total: vr(t('total'), x.all) },
+  ] }, { name: t('u_lines'), widths: [12, 14, 46, 34, 14, 10, 14, 14], head: [t('date'), t('kind'), t('text'), t('pay'), t('u_gross'), t('u_rate'), t('u_tax'), t('u_netto')],
+    rows: [...l.income, ...l.expenses].sort(byDate).map(({ kind, entry: e, date, gross, rate, vat: v }) => { const inn = kind === 'income';
+      return [D(date), TAGS[kind]({ entry: e }), inn ? incomeText(e) : expText(e), inn ? payText(e) : payName(e.pay), M(inn ? gross : -gross), rate ? pct(rate) : '', v ? M(inn ? v : -v) : '', M((inn ? 1 : -1) * (gross - v))]; }),
+    total: [t('total'), '', '', '', M(x.income - x.expenses), '', M(x.vatIn - x.vatOut), M(x.income - x.expenses - x.vatIn + x.vatOut)] }] : [])];
 }
 async function runTax(kind) {
-  const year = taxYear(), anchor = `${year}-01-01`;
+  const year = taxYear(), anchor = `${year}-01-01`, tax = state.profile.tax;
+  if (tax?.vatFrom === undefined || (kind === 'datev' && !taxReady(tax))) return taxForm(kind);
   if (kind === 'datev') {
-    const tax = state.profile.tax;
-    if (!taxReady(tax)) return taxForm(true);
-    const { noPay } = euer(state, year);
+    const { noPay } = euer(state, year, tax);
     if (noPay) return toast(`${t('datevNoPay')} ${noPay}`);
+    if (noRate().length) return noRateSheet();
     const { bytes, n } = datev(state, year, tax);
     if (!n) return toast(t('datevEmpty'));
     if (await deliver(new Blob([bytes], { type: 'text/csv' }), `EXTF_Buchungsstapel_${year}.csv`) !== false) toast(t('saved'));
     return;
   }
-  const sheets = euerSheets(year);
+  const sheets = taxSheets(year);
   if (kind === 'euerpdf') await loadTitleFont();
-  if (await deliver(kind === 'euerpdf' ? makePdf(t('euer'), 'year', anchor, sheets, [t('euerSub')]) : workbook(sheets, firm()), `euer-${year}.${kind === 'euerpdf' ? 'pdf' : 'xlsx'}`) !== false) toast(t('saved'));
+  if (await deliver(kind === 'euerpdf' ? makePdf(t('euer'), 'year', anchor, sheets, [t('euerSub')]) : workbook(sheets, firm()), `steuer-${year}.${kind === 'euerpdf' ? 'pdf' : 'xlsx'}`) !== false) toast(t('saved'));
 }
-// DATEV: Nummern und Konten vom Steuerbüro
-function taxForm(go = false) {
-  const x = state.profile.tax ?? { skr: '03', berater: '', mandant: '', accounts: {} };
-  draft = { kind: 'tax', skr: x.skr, go };
-  const num = (id, v, n) => input(id, v, `inputmode="numeric" autocomplete="off" maxlength="${n}"`);
-  openSheet(t('taxSet'), `<p class="small dim">${t('taxSetHint')}</p><div id="skr"></div><div class="two">${field(t('berater'), num('xBer', x.berater, 7))}${field(t('mandant'), num('xMan', x.mandant, 5))}</div>${errBox}
-    <h2>${t('accountsL')}</h2>${Object.keys(ACCOUNTS['03']).map(k => field(esc(({ cash: t('cash'), paypal: t('paypal'), income: t('a_income'), put: t('puts'), take: t('takes') })[k] ?? expCat(k)), num('acc-' + k, x.accounts[k] ?? '', 4))).join('')}`);
-  drawSkr();
+// Umsatzsteuer und Angaben vom Steuerbüro für DATEV
+function taxForm(go = '') {
+  const x = { skr: '03', berater: '', mandant: '', accounts: {}, vouchers: 'sale', ...state.profile.tax };
+  draft = { kind: 'tax', skr: x.skr, go, vat: x.vatFrom === '' ? 'no' : 'yes', vouchers: x.vouchers, rates: (x.rates?.length ? x.rates : RATES).map(r => ({ from: r.from, full: pct(r.full).slice(0, -2), low: pct(r.low).slice(0, -2) })) };
+  const num = (id, v, n) => input(id, v, `inputmode="numeric" autocomplete="off" maxlength="${n}"`), names = { cash: t('cash'), paypal: t('paypal'), income: t('a_income'), income19: t('a_income19'), voucher: t('a_voucher'), put: t('puts'), take: t('takes') };
+  openSheet(t('taxSet'), `<div id="vatSeg"></div><div class="stack" id="vatMore">${field(t('vatFrom'), input('xVat', x.vatFrom || '', 'type="date"'))}<p class="small dim">${t('vatFromH')}</p><div><p class="dim">${t('ratesT')}</p><div class="stack" id="rates"></div><button class="link" type="button" data-act="rate-add">${t('rAdd')}</button><p class="small dim">${t('ratesH')}</p></div><div id="vVat"></div><p class="small dim">${t('vVatH')}</p></div>${errBox}
+    <h2>DATEV</h2><p class="small dim">${t('taxSetHint')}</p><div id="skr"></div><div class="two">${field(t('berater'), num('xBer', x.berater, 7))}${field(t('mandant'), num('xMan', x.mandant, 5))}</div>
+    <h2>${t('accountsL')}</h2>${Object.keys(ACCOUNTS['03']).map(k => field(esc(names[k] ?? expCat(k)), num('acc-' + k, x.accounts[k] ?? '', 4))).join('')}`);
+  drawSkr(); drawVatSet(); drawRates();
+}
+function drawRates() {
+  const f = (i, k, attrs) => input(`r-${i}-${k}`, draft.rates[i][k], `data-rate="${i}" data-k="${k}" ${attrs}`), num = 'inputmode="decimal" autocomplete="off" maxlength="5"';
+  $('#rates').innerHTML = draft.rates.map((_, i) => `<div class="stack">${i ? `<div class="group" style="margin:4px 0 0;align-items:end"><div class="grow">${field(t('rFrom'), f(i, 'from', 'type="date"'))}</div>${iconBtn('rate-del', 'x', t('remove'), `data-v="${i}"`)}</div>` : ''}<div class="two">${field(t('rFull'), f(i, 'full', num))}${field(t('rLow'), f(i, 'low', num))}</div></div>`).join('');
+}
+function drawVatSet() {
+  $('#vatSeg').innerHTML = segRow(t('vat'), 'vatmode', [['yes', t('vatYes')], ['no', t('vatNo')]], draft.vat);
+  $('#vVat').innerHTML = segRow(t('vVat'), 'vvat', ['sale', 'redeem'].map(k => [k, t('v_' + k)]), draft.vouchers);
+  $('#vatMore').hidden = draft.vat === 'no';
 }
 function drawSkr() {
   $('#skr').innerHTML = segRow(t('skr'), 'skr', [['03', 'SKR03'], ['04', 'SKR04']], draft.skr);
   for (const k of Object.keys(ACCOUNTS['03'])) $('#acc-' + k).placeholder = defaultAccount(draft.skr, k, taxYear());
 }
 function saveTax() {
-  const berater = $('#xBer').value.trim(), mandant = $('#xMan').value.trim(), accounts = {}, { skr, go } = draft;
-  if (!/^\d{4,7}$/.test(berater) || +berater < 1001) return fail(t('errBerater'), $('#xBer'));
-  if (!/^\d{1,5}$/.test(mandant) || !+mandant) return fail(t('errMandant'), $('#xMan'));
+  const berater = $('#xBer').value.trim(), mandant = $('#xMan').value.trim(), accounts = {}, { skr, go, vat, vouchers: when } = draft, vatFrom = vat === 'yes' ? $('#xVat').value : '', need = go === 'datev' || berater || mandant;
+  if (vat === 'yes' && !isDate(vatFrom)) return fail(t('errVatFrom'), $('#xVat'));
+  const rates = draft.rates.map(r => ({ from: r.from, full: +r.full.trim().replace(',', '.'), low: +r.low.trim().replace(',', '.') }));
+  if (vat === 'yes') {
+    const bad = rates.findIndex(r => ![r.full, r.low].every(n => n >= 1 && n < 100) || r.full === r.low), day = rates.findIndex((r, i) => i && (!isDate(r.from) || rates.some((x, n) => n < i && x.from === r.from)));
+    if (bad >= 0) return fail(t('errRates'), $(`#r-${bad}-full`));
+    if (day >= 0) return fail(t('errRateDate'), $(`#r-${day}-from`));
+    rates.sort((a, b) => a.from.localeCompare(b.from));
+  }
+  if (need && (!/^\d{4,7}$/.test(berater) || +berater < 1001)) return fail(t('errBerater'), $('#xBer'));
+  if (need && (!/^\d{1,5}$/.test(mandant) || !+mandant)) return fail(t('errMandant'), $('#xMan'));
   for (const k of Object.keys(ACCOUNTS['03'])) {
     const el = $('#acc-' + k), v = el.value.trim();
     if (v && !/^[1-9]\d{3}$|^0[1-9]\d\d$/.test(v)) return fail(t('errAccount'), el);
     if (v) accounts[k] = v;
   }
-  if (commit(s => { s.profile.tax = { skr, berater, mandant, accounts }; })) { sheet.close(); render(); go ? runTax('datev').catch(e => { console.warn(e); toast(t('exportFail')); }) : toast(t('saved')); }
+  if (commit(s => { s.profile.tax = { skr, berater, mandant, accounts, vatFrom, vouchers: when, rates: vat === 'yes' ? rates : state.profile.tax?.rates ?? structuredClone(RATES) }; })) { sheet.close(); render(); go ? runTax(go).catch(e => { console.warn(e); toast(t('exportFail')); }) : toast(t('saved')); }
 }
 function openExport(mode, anchor) { if (sheet.open) sheet.close(); ui.x = { mode, anchor }; ui.tab = 'xport'; render(); scrollTo(0, 0); }
 // Auswahl des Zeitraums: Tag über Kalender, Monat und Jahr über Listen
@@ -414,7 +448,7 @@ function xport() {
       <div class="actions" style="margin-top:12px"><button class="btn" type="button" data-act="xgo" data-v="book">${icon('xport')}Excel</button><button class="btn" type="button" data-act="xgo" data-v="bookpdf">${icon('xport')}PDF</button></div></section>
     <section class="card"><h2>${t('tax')} ${taxYear()}</h2><p class="small dim">${t('taxHint')}</p><div class="stack" style="margin-top:12px">
       <div class="actions"><button class="btn" type="button" data-act="xgo" data-v="euerpdf">${icon('xport')}${t('euerPdf')}</button><button class="btn" type="button" data-act="xgo" data-v="euerxlsx">${icon('xport')}${t('euerXlsx')}</button></div>
-      <button class="btn" type="button" data-act="xgo" data-v="datev">${icon('xport')}${t('datevGo')}</button></div><button class="link" type="button" data-act="tax-set">${t('taxSet')}</button></section>
+      <button class="btn" type="button" data-act="xgo" data-v="datev">${icon('xport')}${t('datevGo')}</button></div>${noRate().length ? `<button class="row" type="button" data-act="norate"><span>${t('noRate')}<small>${t('u_check')}</small></span><span class="num">${noRate().length}</span></button>` : ''}<button class="link" type="button" data-act="tax-set">${t('taxSet')}</button></section>
     <section class="card">${segRow(t('remind'), 'remind', ['off', 'week', 'month'].map(k => [k, t('r_' + k)]), prefs.remind)}</section></div>`;
 }
 const periodKey = (mode, a) => mode === 'all' ? 'all' : mode === 'year' ? a.slice(0, 4) : mode === 'month' ? a.slice(0, 7) : mode === 'week' ? range('week', a).start : a;
@@ -778,11 +812,11 @@ function moveForm(dir, x, keep = {}) {
   drawPay();
 }
 function expenseForm(e) {
-  draft = { kind: 'expenses', id: e?.id, pay: e?.pay ?? '', receipt: e?.receipt ?? null, file: null, touched: new Set(e ? ['fAmount', 'fDate', 'fVendor', 'fCat'] : []) };
+  draft = { kind: 'expenses', id: e?.id, vat: e?.vat ?? null, isNew: !e, pay: e?.pay ?? '', receipt: e?.receipt ?? null, file: null, touched: new Set(e ? ['fAmount', 'fDate', 'fVendor', 'fCat'] : []) };
   openSheet(t(e ? 'editExpense' : 'newExpense'), `${e ? '' : xkindRow('expense')}<div class="card" id="rc"></div>
     ${field(`${t('amount')} (€)`, input('fAmount', centsToInput(e?.cents, lang), `inputmode="decimal" placeholder="${lang === 'en' ? '0.00' : '0,00'}" autocomplete="off"`))}<div id="others"></div>${errBox}
     <div><p class="dim" style="margin-bottom:6px">${t('vendor')}</p><div class="chips wrap" id="shopChips"></div>${input('fVendor', e?.vendor ?? '', `maxlength="80" aria-label="${t('vendor')}" style="margin-top:8px"`)}<button type="button" class="link" id="shopSave" data-act="shop-save" hidden>${t('shopSave')}</button></div>
-    ${field(t('category'), `<select class="inp" id="fCat">${Object.keys(EXPENSE_CATS).map(k => `<option value="${k}" ${k === (e?.cat ?? 'material') ? 'selected' : ''}>${expCat(k)}</option>`).join('')}</select>`)}
+    ${field(t('category'), `<select class="inp" id="fCat">${Object.keys(EXPENSE_CATS).map(k => `<option value="${k}" ${k === (e?.cat ?? 'material') ? 'selected' : ''}>${expCat(k)}</option>`).join('')}</select>`)}<div id="vat"></div>
     <div id="pay"></div>
     ${dateField(e?.date ?? defaultDate())}
     ${field(`${t('note')} (${t('optional')})`, input('fNote', e?.note ?? '', 'maxlength="200"'))}`, { del: !!e });
@@ -790,6 +824,16 @@ function expenseForm(e) {
   drawPay();
   drawShops();
   drawReceipt();
+  drawVat();
+}
+// Umsatzsteuer der Ausgabe, nur ab dem eingestellten Datum. Neue Ausgaben haben einen Vorschlag je Kategorie.
+const vatNow = () => draft.vat ?? (draft.isNew ? defaultRate(state.profile.tax, $('#fDate').value, $('#fCat').value) : null);
+function drawVat() {
+  const show = vatOn(state.profile.tax, $('#fDate').value) && $('#fCat').value !== 'vat';
+  if (!show) { $('#vat').innerHTML = ''; return; }
+  const r = ratesAt(state.profile.tax, $('#fDate').value);
+  if (draft.vat != null && !rateOk(state.profile.tax, $('#fDate').value, draft.vat)) draft.vat = null;   // anderer Tag, andere Sätze
+  $('#vat').innerHTML = segRow(t('vatRate'), 'vat', [[r.full, pct(r.full)], [r.low, pct(r.low)], [0, t('vat_0')]], vatNow());
 }
 // ---------- Vorlagen ----------
 const shopList = () => [...state.shops].sort((a, b) => a.name.localeCompare(b.name, locale(), { sensitivity: 'base' }));
@@ -804,6 +848,7 @@ function useShop(s) {
   if (EXPENSE_CATS[s.cat]) $('#fCat').value = s.cat;
   if (PAY_OUT.includes(s.pay)) { draft.pay = s.pay; drawPay(); }
   drawShops();
+  drawVat();
 }
 function shopsSheet() {
   draft = { kind: 'shoplist' };
@@ -871,7 +916,7 @@ async function takeReceipt(blob) {
     const r = await readReceipt(file, p => { const el = live() && $('#rc progress'); if (el) el.value = p; });
     if (!live()) return;
     // Nur Felder füllen, die nicht schon von Hand geändert wurden
-    const put = (id, v) => { if (v && !d.touched.has(id)) { $('#' + id).value = v; $('#' + id).classList.add('auto'); } };
+    const put = (id, v) => { if (v && !d.touched.has(id)) { $('#' + id).value = v; $('#' + id).classList.add('auto'); if (id === 'fDate' || id === 'fCat') drawVat(); } };
     if (r.cents != null) { put('fAmount', centsToInput(r.cents, lang)); $('#err').textContent = ''; }
     put('fDate', r.date);
     const shop = matchShop(state.shops, r.vendor);
@@ -1009,6 +1054,7 @@ async function saveSheet(btn) {
     if (!entry.cents) return fail(t('errAmount'), $('#fAmount'));
     if (!PAY_OUT.includes(d.pay)) return fail(t('errPay'));
     Object.assign(entry, { pay: d.pay, vendor: $('#fVendor').value.trim(), cat: $('#fCat').value, receipt: d.receipt });
+    if (vatOn(state.profile.tax, date)) { entry.vat = entry.cat === 'vat' ? 0 : vatNow(); if (entry.vat == null) return fail(t('errVat'), $('#vat button')); }
     if (d.file) {
       btn.disabled = true;
       try { await store.putReceipts([d.file]); } catch { btn.disabled = false; return fail(t('errStore')); }
@@ -1114,7 +1160,7 @@ const actions = {
     if (v === (draft.kind === 'moves' ? 'take' : 'expense')) return;
     const keep = { date: $('#fDate').value, txt: $('#fAmount').value };
     if (v === 'take') moveForm('out', null, keep);
-    else { expenseForm(); $('#fDate').value = keep.date; if (keep.txt) { $('#fAmount').value = keep.txt; draft.touched.add('fAmount'); } }
+    else { expenseForm(); $('#fDate').value = keep.date; drawVat(); if (keep.txt) { $('#fAmount').value = keep.txt; draft.touched.add('fAmount'); } }
     $(`[data-act=xkind][data-v="${v}"]`).focus();
   },
   'edit-move': (_, id) => { const x = byId('moves', id); if (x) moveForm(x.dir, x); },
@@ -1132,7 +1178,9 @@ const actions = {
   'export-profile': () => { const p = draft.p; if (Object.keys(p).length && !commit(s => Object.assign(s.profile, p))) return; openExport('month', today()); },
   xmode: v => { ui.x.mode = v; render(); $(`[data-act=xmode][data-v=${v}]`).focus(); }, xmove: v => { ui.x.anchor = +v ? shift(ui.x.mode, ui.x.anchor, +v) : today(); render(); },
   xgo: async (v, _, b) => { b.disabled = true; try { await runExport(v); } catch (e) { console.warn(e); toast(t('exportFail')); } b.disabled = false; },
-  'tax-set': () => taxForm(), skr: v => { draft.skr = v; drawSkr(); $(`#skr [data-v="${v}"]`).focus(); },
+  'rate-add': () => { const l = draft.rates.at(-1); draft.rates.push({ ...l, from: '' }); drawRates(); $(`#r-${draft.rates.length - 1}-from`).focus(); }, 'rate-del': v => { draft.rates.splice(+v, 1); drawRates(); },
+  'tax-set': () => taxForm(), norate: () => noRateSheet(), vatmode: v => { draft.vat = v; drawVatSet(); $(`#vatSeg [data-v="${v}"]`).focus(); }, vvat: v => { draft.vouchers = v; drawVatSet(); $(`#vVat [data-v="${v}"]`).focus(); },
+  vat: v => { draft.vat = +v; $('#err').textContent = ''; drawVat(); $(`#vat [data-v="${v}"]`).focus(); }, skr: v => { draft.skr = v; drawSkr(); $(`#skr [data-v="${v}"]`).focus(); },
   remind: v => { prefs.remind = v; savePrefs(); render(); $(`[data-act=remind][data-v=${v}]`).focus(); },
   due: () => openExport(prefs.remind, duePeriod()), 'due-done': () => { prefs.exported = range(prefs.remind, duePeriod()).end; savePrefs(); render(); },
   'edit-income': (_, id) => incomeForm(byId('income', id)), 'edit-expenses': (_, id) => expenseForm(byId('expenses', id)), 'edit-treatment': (_, id) => treatmentForm(byId('treatments', id)),
@@ -1168,6 +1216,8 @@ document.addEventListener('input', e => {
   if (draft?.kind === 'closings') drawClosing();
   if (draft?.kind === 'online') drawOnline();
   if (el.id === 'fVendor') drawShops();
+  if (draft?.kind === 'expenses' && ['fCat', 'fDate'].includes(el.id)) drawVat();
+  if (el.dataset.rate) draft.rates[+el.dataset.rate][el.dataset.k] = el.value;
   if (el.dataset.keep) draft[el.dataset.keep] = el.value;
   if (el.dataset.p) draft.p[el.dataset.p] = el.value;
   if ($('#err')) $('#err').textContent = '';

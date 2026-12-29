@@ -125,5 +125,6 @@ export const EXPENSE_CATS = {
   travel: ['Fahrtkosten', 'Travel'],
   office: ['Büro & Software', 'Office & software'],
   insurance: ['Versicherung & Gebühren', 'Insurance & fees'],
+  vat: ['Umsatzsteuer ans Finanzamt', 'VAT paid to tax office'],
   other: ['Sonstiges', 'Other'],
 };

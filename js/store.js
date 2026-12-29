@@ -72,7 +72,9 @@ export function validate(s) {
     && s.online.every(c => isObj(c) && typeof c.id === 'string' && isDate(String(c.date)) && ['ppIn', 'ppOut', 'ppPut', 'ppTake'].every(k => Number.isSafeInteger(c[k])) && (c.counted == null || Number.isSafeInteger(c.counted)))
     && s.shops.every(x => isObj(x) && typeof x.id === 'string' && typeof x.name === 'string')
     && ['name', 'company', 'street', 'city', 'photo'].every(k => typeof s.profile[k] === 'string')
-    && (s.profile.tax === undefined || (isObj(s.profile.tax) && ['skr', 'berater', 'mandant'].every(k => typeof s.profile.tax[k] === 'string') && isObj(s.profile.tax.accounts)))
+    && (s.profile.tax === undefined || (isObj(s.profile.tax) && ['skr', 'berater', 'mandant'].every(k => typeof s.profile.tax[k] === 'string') && isObj(s.profile.tax.accounts) && [s.profile.tax.vatFrom, s.profile.tax.vouchers].every(v => v === undefined || typeof v === 'string')))
+    && s.expenses.every(e => e.vat == null || (Number.isFinite(e.vat) && e.vat >= 0 && e.vat < 100))
+    && (s.profile.tax?.rates === undefined || (Array.isArray(s.profile.tax.rates) && s.profile.tax.rates.every(r => isObj(r) && typeof r.from === 'string' && Number.isFinite(r.full) && Number.isFinite(r.low))))
     && (s.deleted === undefined || (isObj(s.deleted) && Object.values(s.deleted).every(Number.isFinite)));
   if (!ok) throw new Error('invalid');
   return twoWays(movesFromClosings(s));
