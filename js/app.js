@@ -7,6 +7,7 @@ import * as cloud from './sync.js';
 import { dayTotals, lastEnd, closingSums, onlineSums, voucherDay, isStale, cashDays, cashBook, takings, deposits, flows, FIELDS, ONLINE } from './cash.js';
 import { sales, vendors, vendorKey, customers, byMonth } from './kpi.js';
 import { euer, datev, defaultAccount, defaultRate, taxReady, taxLines, vatOn, ratesAt, rateOk, RATES, rateMissing, yearRange, ACCOUNTS } from './tax.js';
+import { dayCheck, openDays, checkId, STEPS } from './check.js';
 import { vouchers, voucherId, nextNo, noTaken, numberMissing } from './vouchers.js';
 import { pdf } from './pdf.js';
 import { workbook, zip } from './xlsx.js';
@@ -61,6 +62,7 @@ const I = {
   kpi: '<path d="M3 17l6-6 4 4 8-9M15 6h6v6"/>',
   till: '<path d="M4 11h16v9H4zM6 11l1.5-6h9L18 11M4 15.5h16M11 18h2M9.5 8h5"/>',
   xport: '<path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   left: '<path d="M15 5l-7 7 7 7"/>', right: '<path d="M9 5l7 7-7 7"/>',
   cloud: '<path d="M7 18a4.5 4.5 0 0 1-.5-9A6 6 0 0 1 18 8.5a4.8 4.8 0 0 1-.5 9.5z"/>',
   cam: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', file: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>',
@@ -156,6 +158,27 @@ function entryRow(kind, e, showDate) {
 }
 
 // ---------- Übersicht ----------
+// Tagesliste: hakt sich selbst ab, sobald abgeschlossen und exportiert wurde
+function checkRows(c) {
+  const act = { cash: `data-act="closing" data-v="${c.date}"`, online: `data-act="online" data-v="${c.date}"`, book: `data-act="book" data-v="day|${c.date}|bookpdf"`, pdf: `data-act="book" data-v="day|${c.date}|pdf"` };
+  return `<div class="rows">${STEPS.map(k => { const s = c.steps[k]; return `<button class="row" type="button" data-step="${k}" ${act[k]}><span class="dot ${s}" style="flex:none">${s === 'ok' ? icon('check') : ''}</span><span class="grow">${t('ck_' + k)}<small>${t('ck_' + s)}</small></span></button>`; }).join('')}</div>
+    <div class="actions" style="margin-top:8px"><button class="btn" type="button" data-act="day-done" data-v="${c.date}">${t('ck_done')}</button></div>`;
+}
+const checkHead = (title, c) => `<div class="head"><h2>${title}</h2><span class="dim">${t('ck_of').replace('{n}', c.n)}</span></div>`;
+function todayCard() {
+  const c = dayCheck(state, today());
+  if (c.done) return `<section class="card check wide" id="ckToday"><div class="row flat" style="border:0;padding:0"><span class="dot ok" style="flex:none">${icon('check')}</span><span class="grow">${t('ck_all')}</span>${c.manual && c.n < STEPS.length ? `<button class="link" type="button" data-act="day-undo" data-v="${c.date}">${t('ck_undo')}</button>` : ''}</div></section>`;
+  return `<section class="card check wide" id="ckToday">${checkHead(t('ck_today'), c)}${checkRows(c)}</section>`;
+}
+// Ab dem nächsten Tag: Erinnerung an den ältesten offenen Tag
+function lateCard() {
+  const l = openDays(state, today());
+  if (!l.length) return '';
+  return `<section class="card due check" id="ckLate" role="status">${checkHead(`${t('ck_late')}: ${dayLabel(l[0].date)}`, l[0])}${checkRows(l[0])}${l.length > 1 ? `<p class="small dim" style="margin-top:8px">${t('ck_more')} ${l.slice(1).map(x => shortDate(x.date)).join(', ')}</p>` : ''}</section>`;
+}
+function markCheck(date, what) {
+  if (commit(s => upsert(s.checks, { id: checkId(date, what), date, what, at: Date.now() }))) render();
+}
 function overview() {
   const r = range(ui.mode, ui.anchor), real = inRange(state.income, r), inc = flows(real), exp = inRange(state.expenses, r);
   const a = sum(inc), b = sum(exp);
@@ -164,11 +187,12 @@ function overview() {
   // Bar und PayPal immer zeigen, "Ohne Angabe" nur, wenn es solche Einnahmen gibt
   const pays = [...PAY, ''].map(k => [k, inc.filter(e => (PAY_IN.includes(e.pay) ? e.pay : '') === k)]).filter(([k, es]) => inc.length && (k || es.length));
   const used = inc.filter(e => e.vou), usedSum = used.reduce((n, e) => n + e.vou, 0);
-  return `${dueBanner()}<div class="seg" role="group" aria-label="${t('period')}">${['day', 'week', 'month', 'year'].map(m => `<button data-act="mode" data-v="${m}" aria-pressed="${ui.mode === m}">${t(m)}</button>`).join('')}</div>
+  return `${dueBanner()}${lateCard()}<div class="seg" role="group" aria-label="${t('period')}">${['day', 'week', 'month', 'year'].map(m => `<button data-act="mode" data-v="${m}" aria-pressed="${ui.mode === m}">${t(m)}</button>`).join('')}</div>
   ${periodNav(ui.mode, ui.anchor, 'move')}
   <div class="stack over">
     <section class="card sum ${ui.mode === 'day' ? 'wide' : ''}"><h2>${t('profit')}</h2><div class="big num">${money(a - b)}</div><small class="dim">${t('profitHint')}</small>
       <dl><div><dt class="key k-in">${t('income')}</dt><dd class="num">${money(a)}</dd></div><div><dt class="key k-out">${t('expenses')}</dt><dd class="num">${money(b)}</dd></div></dl>${took || gave || tipsOf(real, e => e.tip) ? `<div class="rows" style="margin-top:10px;border-top:1px solid var(--line)">${[[tipsOf(real, tipIn), 'tipsIn', 'tipsInHint'], [tipsOf(real, tipOut), 'tipsOut', 'tipsOutHint'], [gave, 'puts', 'putHint'], [took, 'takes', 'takeHint']].filter(x => x[0]).map(([c, l, h]) => `<div class="row flat"><span>${t(l)}<small>${t(h)}</small></span><span class="num">${money(c)}</span></div>`).join('')}</div>` : ''}</section>
+    ${todayCard()}
     ${ui.mode === 'day' ? '' : chart()}
     ${list(t('byPay'), pays.map(([k, es]) => `<div class="row flat"><span>${k ? t(k) : t('noPay')}<small>${es.filter(e => !e.isTip).length} ×</small></span><span class="num">${money(sum(es))}</span></div>`))}
     ${used.length ? list(t('vUsed'), [`<div class="row flat"><span>${used.length} ×<small>${t('vNote')}</small></span><span class="num">${money(usedSum)}</span></div>`]) : ''}
@@ -573,7 +597,7 @@ async function runExport(kind, { mode, anchor } = ui.x) {
   const r = mode === 'all' ? ALL : range(mode, anchor), isBook = kind === 'book' || kind === 'bookpdf';
   if (kind !== 'xlsx' && kind !== 'book' && !titleFont) await loadTitleFont();
   if (isBook) {
-    if (await deliver(kind === 'book' ? workbook(bookSheets(r), firm()) : makePdf(t('book'), mode, anchor, bookSheets(r)), `${slug(t('book')).toLowerCase()}-${periodKey(mode, anchor)}.${kind === 'book' ? 'xlsx' : 'pdf'}`) !== false) toast(t('saved'));
+    if (await deliver(kind === 'book' ? workbook(bookSheets(r), firm()) : makePdf(t('book'), mode, anchor, bookSheets(r)), `${slug(t('book')).toLowerCase()}-${periodKey(mode, anchor)}.${kind === 'book' ? 'xlsx' : 'pdf'}`) !== false) { if (kind === 'bookpdf' && mode === 'day') markCheck(anchor, 'book'); toast(t('saved')); }
     return;
   }
   const { sheets, exp, files } = buildExport(r, exportTitle(mode, anchor)), name = `business-${periodKey(mode, anchor)}`;
@@ -590,6 +614,7 @@ async function runExport(kind, { mode, anchor } = ui.x) {
     blob = new Blob([zip(out)], { type: 'application/zip' });
   }
   if (await deliver(blob, `${name}.${kind}`) === false) return;
+  if (mode === 'day' && kind !== 'xlsx') markCheck(anchor, 'pdf');   // die ZIP-Datei enthält das PDF auch
   markExported(mode, anchor);
   if (missing) toast(`${t('missing')} ${missing}`); else toast(t('saved'));
 }
@@ -1178,6 +1203,8 @@ const actions = {
   'export-profile': () => { const p = draft.p; if (Object.keys(p).length && !commit(s => Object.assign(s.profile, p))) return; openExport('month', today()); },
   xmode: v => { ui.x.mode = v; render(); $(`[data-act=xmode][data-v=${v}]`).focus(); }, xmove: v => { ui.x.anchor = +v ? shift(ui.x.mode, ui.x.anchor, +v) : today(); render(); },
   xgo: async (v, _, b) => { b.disabled = true; try { await runExport(v); } catch (e) { console.warn(e); toast(t('exportFail')); } b.disabled = false; },
+  'day-done': v => { markCheck(v, 'done'); toast(t('ck_done'), () => actions['day-undo'](v)); },
+  'day-undo': v => { if (commit(s => { s.checks = s.checks.filter(x => x.id !== checkId(v, 'done')); })) render(); },
   'rate-add': () => { const l = draft.rates.at(-1); draft.rates.push({ ...l, from: '' }); drawRates(); $(`#r-${draft.rates.length - 1}-from`).focus(); }, 'rate-del': v => { draft.rates.splice(+v, 1); drawRates(); },
   'tax-set': () => taxForm(), norate: () => noRateSheet(), vatmode: v => { draft.vat = v; drawVatSet(); $(`#vatSeg [data-v="${v}"]`).focus(); }, vvat: v => { draft.vouchers = v; drawVatSet(); $(`#vVat [data-v="${v}"]`).focus(); },
   vat: v => { draft.vat = +v; $('#err').textContent = ''; drawVat(); $(`#vat [data-v="${v}"]`).focus(); }, skr: v => { draft.skr = v; drawSkr(); $(`#skr [data-v="${v}"]`).focus(); },

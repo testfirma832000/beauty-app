@@ -2,7 +2,7 @@
 // vendor/ und fonts/: erst Zwischenspeicher. Beim Austausch dieser Dateien CACHE hochzählen.
 const CACHE = 'beautybook-v1';
 const CORE = ['./', 'index.html', 'manifest.webmanifest', 'css/app.css', 'js/app.js', 'js/i18n.js', 'js/data.js', 'js/util.js',
-  'js/store.js', 'js/merge.js', 'js/sync.js', 'js/cash.js', 'js/kpi.js', 'js/tax.js', 'js/xlsx.js', 'js/pdf.js', 'js/vouchers.js', 'js/receipt.js', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'fonts/jost-latin-wght-normal.woff2', 'fonts/italiana-latin-400-normal.ttf'];
+  'js/store.js', 'js/merge.js', 'js/sync.js', 'js/cash.js', 'js/kpi.js', 'js/tax.js', 'js/check.js', 'js/xlsx.js', 'js/pdf.js', 'js/vouchers.js', 'js/receipt.js', 'icons/icon.svg', 'icons/icon-180.png', 'icons/icon-192.png', 'fonts/jost-latin-wght-normal.woff2', 'fonts/italiana-latin-400-normal.ttf'];
 // Belegerkennung (ca. 7 MB): im Hintergrund, damit die Installation nicht daran scheitert
 const OCR = ['vendor/tesseract/tesseract.esm.min.js', 'vendor/tesseract/worker.min.js', 'vendor/tesseract/tesseract-core-simd-lstm.wasm.js',
   'vendor/tesseract/deu.traineddata.gz', 'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs'];

@@ -17,6 +17,7 @@ const fresh = () => ({
   closings: [],
   moves: [],
   online: [],
+  checks: [],
   shops: seedShops(),
 });
 
@@ -58,9 +59,9 @@ export function twoWays(s) {
 
 // Prüft Daten aus Speicher oder Sicherung. Wirft, statt still etwas wegzulassen.
 export function validate(s) {
-  if (isObj(s)) { s.closings ??= []; s.shops ??= seedShops(); s.moves ??= []; s.online ??= []; }   // Daten aus älteren Versionen
+  if (isObj(s)) { s.closings ??= []; s.shops ??= seedShops(); s.moves ??= []; s.online ??= []; s.checks ??= []; }   // Daten aus älteren Versionen
   const ok = isObj(s) && s.v === 1 && isObj(s.profile)
-    && ['cats', 'treatments', 'income', 'expenses', 'closings', 'shops', 'moves', 'online'].every(k => Array.isArray(s[k]))
+    && ['cats', 'treatments', 'income', 'expenses', 'closings', 'shops', 'moves', 'online', 'checks'].every(k => Array.isArray(s[k]))
     && s.cats.every(c => isObj(c) && typeof c.id === 'string' && typeof c.de === 'string')
     && s.treatments.every(t => isObj(t) && typeof t.id === 'string' && typeof t.de === 'string' && Number.isSafeInteger(t.cents))
     && s.income.every(e => okEntry(e) && Array.isArray(e.items) && e.items.every(i => isObj(i) && Number.isSafeInteger(i.cents))
@@ -70,6 +71,7 @@ export function validate(s) {
       && ['start', 'cashIn', 'cashOut', 'counted', 'withdrawn'].every(k => Number.isSafeInteger(c[k])) && [c.ppIn, c.ppOut, c.ppCounted, c.deposited].every(v => v == null || Number.isSafeInteger(v)))
     && s.moves.every(x => okEntry(x) && ['in', 'out'].includes(x.dir) && ['cash', 'paypal', 'bank'].includes(x.pay))
     && s.online.every(c => isObj(c) && typeof c.id === 'string' && isDate(String(c.date)) && ['ppIn', 'ppOut', 'ppPut', 'ppTake'].every(k => Number.isSafeInteger(c[k])) && (c.counted == null || Number.isSafeInteger(c.counted)))
+    && s.checks.every(x => isObj(x) && typeof x.id === 'string' && isDate(String(x.date)) && typeof x.what === 'string' && Number.isFinite(x.at))
     && s.shops.every(x => isObj(x) && typeof x.id === 'string' && typeof x.name === 'string')
     && ['name', 'company', 'street', 'city', 'photo'].every(k => typeof s.profile[k] === 'string')
     && (s.profile.tax === undefined || (isObj(s.profile.tax) && ['skr', 'berater', 'mandant'].every(k => typeof s.profile.tax[k] === 'string') && isObj(s.profile.tax.accounts) && [s.profile.tax.vatFrom, s.profile.tax.vouchers].every(v => v === undefined || typeof v === 'string')))

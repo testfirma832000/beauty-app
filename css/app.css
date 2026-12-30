@@ -117,6 +117,13 @@ th+th,td{text-align:right;}
 .tools{margin-top:16px;}
 .due{margin-bottom:12px;border:1px solid var(--accent);}
 .due .actions{align-items:center;gap:16px;margin-top:10px;}
+.check .row{gap:12px;}
+.check .dot{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid var(--gold);display:grid;place-items:center;}
+.check .row .dot svg{width:15px;height:15px;color:#fff;stroke-width:3;}
+.check .dot.ok{background:var(--in);border-color:var(--in);}
+.check .dot.stale{border-color:var(--out);background:var(--out);}
+.check .row>span.grow{flex:1;}
+.check .head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;}
 .empty{padding:28px 8px;text-align:center;color:var(--dim);}
 .add{color:var(--accent);}
 .row svg{width:20px;height:20px;color:var(--accent);}
