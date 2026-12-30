@@ -165,14 +165,18 @@ function checkRows(c) {
     <div class="actions" style="margin-top:8px"><button class="btn" type="button" data-act="day-done" data-v="${c.date}">${t('ck_done')}</button></div>`;
 }
 const checkHead = (title, c) => `<div class="head"><h2>${title}</h2><span class="dim">${t('ck_of').replace('{n}', c.n)}</span></div>`;
+// In der Tagesansicht gilt die Liste für den gewählten Tag, bei Woche, Monat und Jahr immer für heute
+const checkDay = () => ui.mode === 'day' ? ui.anchor : today();
 function todayCard() {
-  const c = dayCheck(state, today());
-  if (c.done) return `<section class="card check wide" id="ckToday"><div class="row flat" style="border:0;padding:0"><span class="dot ok" style="flex:none">${icon('check')}</span><span class="grow">${t('ck_all')}</span>${c.manual && c.n < STEPS.length ? `<button class="link" type="button" data-act="day-undo" data-v="${c.date}">${t('ck_undo')}</button>` : ''}</div></section>`;
-  return `<section class="card check wide" id="ckToday">${checkHead(t('ck_today'), c)}${checkRows(c)}</section>`;
+  const date = checkDay();
+  if (date > today()) return '';
+  const c = dayCheck(state, date), now = date === today();
+  if (c.done) return `<section class="card check wide" id="ckToday"><div class="row flat" style="border:0;padding:0"><span class="dot ok" style="flex:none">${icon('check')}</span><span class="grow">${now ? t('ck_all') : `${dayLabel(date)}: ${t('ck_allDay')}`}</span>${c.manual && c.n < STEPS.length ? `<button class="link" type="button" data-act="day-undo" data-v="${c.date}">${t('ck_undo')}</button>` : ''}</div></section>`;
+  return `<section class="card check wide" id="ckToday">${checkHead(now ? t('ck_today') : `${t('ck_day')}: ${dayLabel(date)}`, c)}${checkRows(c)}</section>`;
 }
 // Ab dem nächsten Tag: Erinnerung an den ältesten offenen Tag
 function lateCard() {
-  const l = openDays(state, today());
+  const l = openDays(state, today()).filter(x => x.date !== checkDay());   // der gewählte Tag steht schon in der Liste
   if (!l.length) return '';
   return `<section class="card due check" id="ckLate" role="status">${checkHead(`${t('ck_late')}: ${dayLabel(l[0].date)}`, l[0])}${checkRows(l[0])}${l.length > 1 ? `<p class="small dim" style="margin-top:8px">${t('ck_more')} ${l.slice(1).map(x => shortDate(x.date)).join(', ')}</p>` : ''}</section>`;
 }
