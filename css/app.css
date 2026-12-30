@@ -123,7 +123,9 @@ th+th,td{text-align:right;}
 .check .dot.ok{background:var(--in);border-color:var(--in);}
 .check .dot.stale{border-color:var(--out);background:var(--out);}
 .check .row>span.grow{flex:1;}
-.check .head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;}
+.check .head{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:30px;}
+.badge{display:inline-flex;align-items:center;gap:5px;flex:none;padding:4px 11px 4px 8px;border-radius:15px;background:var(--in);color:#fff;font-size:.875rem;font-weight:500;}
+.badge svg{width:15px;height:15px;stroke-width:3;}
 .empty{padding:28px 8px;text-align:center;color:var(--dim);}
 .add{color:var(--accent);}
 .row svg{width:20px;height:20px;color:var(--accent);}

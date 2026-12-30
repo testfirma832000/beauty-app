@@ -162,16 +162,15 @@ function entryRow(kind, e, showDate) {
 function checkRows(c) {
   const act = { cash: `data-act="closing" data-v="${c.date}"`, online: `data-act="online" data-v="${c.date}"`, book: `data-act="book" data-v="day|${c.date}|bookpdf"`, pdf: `data-act="book" data-v="day|${c.date}|pdf"` };
   return `<div class="rows">${STEPS.map(k => { const s = c.steps[k]; return `<button class="row" type="button" data-step="${k}" ${act[k]}><span class="dot ${s}" style="flex:none">${s === 'ok' ? icon('check') : ''}</span><span class="grow">${t('ck_' + k)}<small>${t('ck_' + s)}</small></span></button>`; }).join('')}</div>
-    <div class="actions" style="margin-top:8px"><button class="btn" type="button" data-act="day-done" data-v="${c.date}">${t('ck_done')}</button></div>`;
+    ${c.n === STEPS.length ? '' : `<div class="actions" style="margin-top:8px">${c.manual ? `<button class="link" type="button" data-act="day-undo" data-v="${c.date}">${t('ck_undo')}</button>` : `<button class="btn" type="button" data-act="day-done" data-v="${c.date}">${t('ck_done')}</button>`}</div>`}`;
 }
-const checkHead = (title, c) => `<div class="head"><h2>${title}</h2><span class="dim">${t('ck_of').replace('{n}', c.n)}</span></div>`;
+const checkHead = (title, c) => `<div class="head"><h2>${title}</h2>${c.done ? `<span class="badge">${icon('check')}${t('ck_badge')}</span>` : `<span class="dim">${t('ck_of').replace('{n}', c.n)}</span>`}</div>`;
 // In der Tagesansicht gilt die Liste für den gewählten Tag, bei Woche, Monat und Jahr immer für heute
 const checkDay = () => ui.mode === 'day' ? ui.anchor : today();
 function todayCard() {
   const date = checkDay();
   if (date > today()) return '';
   const c = dayCheck(state, date), now = date === today();
-  if (c.done) return `<section class="card check wide" id="ckToday"><div class="row flat" style="border:0;padding:0"><span class="dot ok" style="flex:none">${icon('check')}</span><span class="grow">${now ? t('ck_all') : `${dayLabel(date)}: ${t('ck_allDay')}`}</span>${c.manual && c.n < STEPS.length ? `<button class="link" type="button" data-act="day-undo" data-v="${c.date}">${t('ck_undo')}</button>` : ''}</div></section>`;
   return `<section class="card check wide" id="ckToday">${checkHead(now ? t('ck_today') : `${t('ck_day')}: ${dayLabel(date)}`, c)}${checkRows(c)}</section>`;
 }
 // Ab dem nächsten Tag: Erinnerung an den ältesten offenen Tag
